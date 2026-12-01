@@ -277,6 +277,11 @@ enum NamesEnum
 	TEXT_1VOCT,
 	TEXT_CV_SAVE,
 	TEXT_MORPH_TARGET,
+	TEXT_FX_DIFFUSION,	//the reverb's diffusion (cloudsReverb.h)
+	TEXT_FX_RATE,		//chorus/flanger (modDelay.h)
+	TEXT_FX_DEPTH,
+	TEXT_FX_WIDTH,
+	TEXT_FX_MANUAL,
 
 
 	NUM_NAMES
@@ -391,6 +396,11 @@ enum shortNamesEnum
 	SHORT_1VOCT,
 	SHORT_CV,
 	SHORT_MORPH_TARGET,
+	SHORT_DIF,
+	SHORT_RATE,
+	SHORT_DEPTH,
+	SHORT_WIDTH,
+	SHORT_MANUAL,
 
 	
 };
@@ -524,7 +534,12 @@ enum longNamesEnum
 	LONG_SRC,
 	LONG_1VOCT,
 	LONG_CV,
-	LONG_MORPH_TARGET
+	LONG_MORPH_TARGET,
+	LONG_DIFFUSION,
+	LONG_RATE,
+	LONG_DEPTH,
+	LONG_WIDTH,
+	LONG_MANUAL
 	
 };
 
@@ -659,6 +674,8 @@ void menu_showSdError(uint8_t res);
 //-----------------------------------------------------------------
 /** forces a complete repaint of the display*/
 void menu_repaintAll();
+//Kps: the cv column's edit screen shows the input live (main loop)
+void menu_kpsTick(uint32_t nowMs);
 //-----------------------------------------------------------------
 void menu_debugPrint(char* c);
 //-----------------------------------------------------------------
@@ -689,6 +706,12 @@ void menu_switchPage(uint8_t pageNr);
 void menu_switchSubPage(uint8_t subPageNr, uint8_t toggle);
 //-----------------------------------------------------------------
 void menu_resetActiveParameter();
+//mod matrix (MOD button, modMenu.h): entering from another screen (cursor < 0:
+//the overview), MOD stepping back from a mod's expanded view (1 if it did),
+//and the selected column
+void menu_modMatrixEnter(int8_t cursor);
+uint8_t menu_modMatrixBack(void);
+uint8_t menu_modMatrixCursor(void);
 //-----------------------------------------------------------------
 uint8_t menu_getSubPage();
 //-----------------------------------------------------------------

@@ -1587,7 +1587,7 @@ void midiParser_ccHandler(MidiMsg msg, uint8_t updateOriginalValue, uint8_t isFl
 				break;
 
 			case CC2_FX_DELAY_TYPE:
-				fxBus.delay.delayType = value.itg;
+				FxBus_setDelayType(value.itg);	//the old type rings out while the new one starts (delaySwitch.h)
 			break;
 
 			case CC2_1VOCT_1:

@@ -12,8 +12,9 @@
  * - The page always opens with "save voice" selected.
  * - Data encoder: turn to pick a column (past "ld kit" to page 2), push
  *   to open it.
- * - Knobs 1-4: turning the knob under a column opens it directly
- *   (the voice and kit lists start scrolling straight away).
+ * - Knobs 1-4: turning the knob under a column opens it directly. The
+ *   rest of that turn is ignored (knobGuard.h); turn again after a short
+ *   pause to scroll or edit.
  * - Load/Save button: steps back one level (expanded view -> overview ->
  *   leave the menu to the Perform page).
  * - After loading a voice or a kit, "Voice loaded" / "Kit loaded" shows
@@ -76,6 +77,16 @@ void lsMenu_onKitLoaded(uint8_t slot);
 /* Shift + Load/Save: undo one step (see above) */
 void lsMenu_undo(void);
 
+/* rnd / mut on the voice Mix page: randomize the selected voice's sound,
+ * or move it by up to 'percent' % (voiceRandom.h). Applied glitch-free,
+ * one undo step, with a short message. */
+void lsMenu_randomizeVoice(void);
+void lsMenu_mutateVoice(uint8_t percent);
+
+/* a short message over the current screen (like the undo message), e.g.
+ * "LFO 1" when MOD + a voice button opens an LFO page */
+void lsMenu_notice(const char *title, const char *text);
+
 /* 1 while the undo message is shown; it's drawn over every other screen */
 uint8_t lsMenu_isToast(void);
 
@@ -106,6 +117,7 @@ uint8_t lsGlue_currentKitSlot(void);
 void    lsGlue_reloadCurrentKit(void);		/* load the current kit's slot again */
 void    lsGlue_restoreParam(uint16_t idx, uint8_t value);	/* set + send one kit parameter */
 void    lsGlue_paramName(uint16_t idx, char *row16);	/* "Osc     Coarse  ", 16 chars + 0 */
+void    lsGlue_paramRange(uint16_t idx, uint8_t *lo, uint8_t *hi);	/* value range of a kit parameter */
 uint32_t lsGlue_nowMs(void);
 
 /* name characters, in the order the knob scrolls through them */

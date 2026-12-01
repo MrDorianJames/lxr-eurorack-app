@@ -27,6 +27,8 @@
 #include "Soundengine/DSPAudio/random.h"
 #include <Soundengine/ModMatrix_Processor.h>
 #include "Soundengine/MIDI/Uart.h"
+#include "clockSync.h"
+#include "menu/cfgMenu.h"
 
 // The CMake build passes FIRMWARE_VERSION from project(VERSION); this is the fallback.
 #ifndef FIRMWARE_VERSION
@@ -482,6 +484,9 @@ voiceControl_start();
 	  CV_process();
 	  voiceLoad_tick(HAL_GetTick()); //apply staged voice sounds when quiet
 	  lsMenu_tick(HAL_GetTick());    //Load/Save menu messages and loading marker
+	  clockSync_mainTick();          //tempo changed: update synced LFOs (clockSync.h)
+	  cfgMenu_tick(HAL_GetTick());   //clk page: live tempo and pulse marker
+	  menu_kpsTick(HAL_GetTick());   //Kps: the pitch CV's live reading
 	  soundengine_process();
 	  adc_checkPots();
 	  soundengine_process();

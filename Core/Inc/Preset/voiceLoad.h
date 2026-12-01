@@ -33,6 +33,14 @@ void voiceLoad_cancelAll(void);
 
 uint8_t voiceLoad_isPending(uint8_t voice);
 
+/* the staged sound of a voice while one is pending, else 0 (randomize and
+ * mutate build on it, so quick repeats add up) */
+const uint8_t* voiceLoad_pendingSound(uint8_t voice);
+
+/* apply a staged sound right away (as on the timeout), e.g. before
+ * randomize/mutate build on the voice's current sound */
+void voiceLoad_applyNow(uint8_t voice);
+
 /* Call regularly from the main loop. */
 void voiceLoad_tick(uint32_t nowMs);
 

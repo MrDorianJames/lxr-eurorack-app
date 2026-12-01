@@ -20,6 +20,7 @@
 
 /* Includes ------------------------------------------------------------------*/
 #include "Preset/voiceLoad.h"
+#include "clockSync.h"
 #include "main.h"
 #include "stm32f7xx_it.h"
 /* Private includes ----------------------------------------------------------*/
@@ -218,6 +219,7 @@ void SysTick_Handler(void)
 
 
 	  encoder_callback();
+	  clockSync_poll1ms(); //clock from a CV or accent input (clockSync.h)
   /* USER CODE END SysTick_IRQn 1 */
 
   /* Handle triggers based on collected flags from EXTI */

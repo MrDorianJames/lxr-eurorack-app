@@ -148,9 +148,12 @@ const char reverbNames[][4] =
 //-----------------------------------------------------------------
 const char delayNames[][4] =
 {
-	{2},		//number of entries
+	{5},		//number of entries
 	{"Del"},
 	{"Pp"},
+	{"Tdl"},	//tempo-synced (delaySync.h)
+	{"Lfi"},	//lo-fi (lofiDelay.h)
+	{"Kps"},	//the resonator (kpsDelay.h)
 
 };
 //-----------------------------------------------------------------
@@ -167,13 +170,15 @@ const char ratioNames[][4] =
 //-----------------------------------------------------------------
 const char fxNames[][4] =
 {
-	{5},		//number of entries
+	{8},		//number of entries
 	{"off"},
 	{"drv"},
 	{"rng"},
 	{"cmp"},
 	{"del"},
-	//{"rev"}
+	{"rev"},	//the Clouds reverb (FX_CLOUDS_REVERB, cloudsReverb.h)
+	{"cho"},	//chorus (FX_CHORUS, modDelay.h)
+	{"flg"},	//flanger (FX_FLANGER, modDelay.h)
 };
 //-----------------------------------------------------------------
 const char distNames[][4] =
@@ -523,6 +528,11 @@ const char shortNames[][4]  =
 	{"v/o"},
 	{"cv"},
 	{"mtg"},
+	{"dif"},
+	{"rat"},
+	{"dep"},
+	{"wid"},
+	{"man"},
 
 };
 //-----------------------------------------------------------------
@@ -658,6 +668,11 @@ const char longNames[][16] =
 	{"1V/Oct"},
 	{"CV Save"},
 	{"MrphTrgt"},
+	{"Diffuse"},
+	{"Rate"},
+	{"Depth"},
+	{"Width"},
+	{"Manual"},
 };
 
 

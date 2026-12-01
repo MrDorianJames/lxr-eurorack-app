@@ -96,6 +96,7 @@ extern uint8_t trigger_dividerClockOut1;
 extern uint8_t trigger_prescalerClockInput;
 
 uint8_t Trigger_getAccent(uint8_t voice);
+uint8_t Trigger_accentPinActive(uint8_t accent);
 
 extern volatile uint8_t Trigger_openHatDeferred; /* see voiceLoad.h */
 uint8_t Trigger_getVoiceTriggered(uint8_t voice);

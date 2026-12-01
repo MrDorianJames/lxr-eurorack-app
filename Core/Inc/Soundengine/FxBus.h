@@ -22,6 +22,8 @@
 #include "Soundengine/DSPAudio/FX/Compressor.h"
 #include "Soundengine/DSPAudio/FX/Delay.h"
 #include "Soundengine/DSPAudio/FX/Reverb.h"
+#include "Soundengine/DSPAudio/FX/cloudsReverb.h"
+#include "Soundengine/DSPAudio/FX/modDelay.h"
 
 #define USE_REVERB 0
 
@@ -33,8 +35,16 @@ enum FxTypeEnum
 	FX_COMPRESSOR,
 	FX_DELAY,
 #if USE_REVERB
-	FX_REVERB
+	FX_REVERB,
+#else
+	/* "rev": the Clouds reverb (cloudsReverb.h), in the slot of the disabled
+	 * stock reverb. Stock firmware treats an FX type it doesn't know as off,
+	 * so a rev kit plays its FX voices dry there. */
+	FX_CLOUDS_REVERB = 5,
 #endif
+	/* "cho" and "flg" (modDelay.h): dry on stock firmware too */
+	FX_CHORUS = 6,
+	FX_FLANGER = 7,
 };
 
 typedef struct FxStruct
@@ -51,6 +61,8 @@ typedef struct FxStruct
 	Ringmod ringmod;
 	Compressor compressor;
 	Delay delay;
+	CloudsReverb cloudsReverb;
+	ModDelay modDelay;			//cho and flg
 
 
 
@@ -68,6 +80,14 @@ void FxBus_setParameter(uint8_t idx, float value);
 void FxBus_updateParameter();
 //to prevent NaN pollution from delay
 void FxBus_prepareFxChange();
+//Tdl, the tempo-synced delay type (delaySync.h), and Lfi (lofiDelay.h)
+void FxBus_syncDelayTime(void);
+void FxBus_setDelayType(uint8_t type);	//switching to or from Lfi clears the memory
+uint8_t FxBus_kpsCvReadout(float* semis);	//Kps's pitch CV, semitones from 0 V (kpsDelay.h)
+void FxBus_delayTypeChanged(void);
+void FxBus_tempoChanged(void);	//main loop
+void FxBus_updateReverb(void);	//rev (cloudsReverb.h)
+void FxBus_updateModDelay(void);	//cho and flg (modDelay.h)
 
 
 #endif /* INC_SOUNDENGINE_FXBUS_H_ */

@@ -10,6 +10,6 @@
 #ifndef INC_CUSTOMVERSION_H_
 #define INC_CUSTOMVERSION_H_
 
-#define CUSTOM_FW_REVISION	"custom fw r17"	/* max 16 characters */
+#define CUSTOM_FW_REVISION	"custom fw r35"	/* max 16 characters */
 
 #endif /* INC_CUSTOMVERSION_H_ */

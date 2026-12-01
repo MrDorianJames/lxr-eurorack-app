@@ -21,6 +21,7 @@ void menu_handleLoadSaveMenu(int8_t inc, uint8_t btnClicked);
 void menu_lsParamName(uint16_t idx, char *row16);
 void menu_lsRestoreParam(uint16_t idx, uint8_t value);
 void menu_lsReloadCurrentKit(void);
+void menu_lsParamRange(uint16_t idx, uint8_t *lo, uint8_t *hi);
 
 /* ---------------------------------------------------------------------- */
 void lsGlue_show(const char *row0, const char *row1, int8_t cursorRow, int8_t cursorCol)
@@ -143,4 +144,9 @@ void lsGlue_restoreParam(uint16_t idx, uint8_t value)
 void lsGlue_paramName(uint16_t idx, char *row16)
 {
 	menu_lsParamName(idx, row16);
+}
+/* ---------------------------------------------------------------------- */
+void lsGlue_paramRange(uint16_t idx, uint8_t *lo, uint8_t *hi)
+{
+	menu_lsParamRange(idx, lo, hi);
 }

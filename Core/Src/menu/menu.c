@@ -12,6 +12,10 @@
 #include "globalMix.h"
 #include "menu/lsMenu.h"
 #include "Preset/undo.h"
+#include "Preset/voiceRandom.h"
+#include "menu/knobGuard.h"
+#include "menu/modMenu.h"
+#include "Soundengine/DSPAudio/FX/delaySync.h"
 #include "menu/menu.h"
 #include "lcd.h"
 #include <string.h>
@@ -60,6 +64,8 @@ static void setNoteName(uint8_t num, char *buf);
 
 static void menu_moveToMenuItem(int8_t inc);
 static uint8_t menu_isPerfMixItem(uint8_t page, uint8_t subPage, uint8_t item);
+static uint8_t menu_voiceMixVoice(uint8_t page, uint8_t subPage);
+static uint8_t menu_isVoiceMixAction(uint8_t page, uint8_t subPage, uint8_t item);
 static void menu_encoderChangeParameter(int8_t inc);
 
 #define ARROW_SIGN '>'
@@ -263,6 +269,11 @@ const Name valueNames[NUM_NAMES] =
 
 		{SHORT_CV, CAT_GLOBAL, LONG_CV},/*TEXT_CV_SAVE*/
 		{SHORT_MORPH_TARGET, CAT_SOUND, LONG_MORPH_TARGET},/*TEXT_MORPH_TARGET*/
+		{SHORT_DIF, CAT_FX, LONG_DIFFUSION},/*TEXT_FX_DIFFUSION*/
+		{SHORT_RATE, CAT_FX, LONG_RATE},/*TEXT_FX_RATE*/
+		{SHORT_DEPTH, CAT_FX, LONG_DEPTH},/*TEXT_FX_DEPTH*/
+		{SHORT_WIDTH, CAT_FX, LONG_WIDTH},/*TEXT_FX_WIDTH*/
+		{SHORT_MANUAL, CAT_FX, LONG_MANUAL},/*TEXT_FX_MANUAL*/
 
 
 
@@ -762,6 +773,114 @@ uint8_t menu_playedPattern = 0;
 uint8_t menu_activePatternBank = 0;
 static uint8_t editModeActive = 0;			/**< when edit mode is active, only the currently active parameter is shown with full name*/
 static uint8_t lastEncoderButton = 0;		/**< stores the state of the encoder button so the edit mode is only switched once when the button is pressed*/
+
+//Tdl, the tempo-synced delay (delaySync.h): on the FX page its time column
+//picks a note division, and its range column isn't used
+static uint8_t menu_isSyncedDelay(void)
+{
+	return menu_activePage == FX_MODE_PAGE && buttonHandler_getMode() != SELECT_MODE_MOD
+			&& activeParameters[PAR_FX_TYPE] == FX_DELAY
+			&& activeParameters[PAR_FX_DELAY_TYPE] == DELAY_SYNCED;
+}
+//Lfi, the lo-fi delay (lofiDelay.h): its range column is the echoes'
+//sample rate, "srt"
+static uint8_t menu_isLofiDelay(void)
+{
+	return menu_activePage == FX_MODE_PAGE && buttonHandler_getMode() != SELECT_MODE_MOD
+			&& activeParameters[PAR_FX_TYPE] == FX_DELAY
+			&& activeParameters[PAR_FX_DELAY_TYPE] == DELAY_LOFI;
+}
+//Kps, the resonator (kpsDelay.h): "not" (a note), "cv" (the pitch CV
+//input) and "dec" (decay) instead of the time, range and feedback
+static uint8_t menu_isKpsDelay(void)
+{
+	return menu_activePage == FX_MODE_PAGE && buttonHandler_getMode() != SELECT_MODE_MOD
+			&& activeParameters[PAR_FX_TYPE] == FX_DELAY
+			&& activeParameters[PAR_FX_DELAY_TYPE] == DELAY_KPS;
+}
+//the text of a Kps column's value, 3 characters (0 for a plain number)
+static uint8_t menu_kpsValueText(uint16_t parNr, uint8_t value, char* out)
+{
+	if(parNr == PAR_FX_P1)
+	{
+		setNoteName((uint8_t)(KPS_LOW_NOTE + kps_note(value) - 12), out);	//setNoteName: 0 is C0
+		return 1;
+	}
+	if(parNr == PAR_FX_P2)
+	{
+		memcpy(out, kps_cvName(kps_cvInput(value)), 3);
+		return 1;
+	}
+	return 0;
+}
+//Kps: the pitch CV as a note and cents, 0 V = C0, like a tuner ("C 4 +12c"),
+//8 characters, for the cv column's edit screen; 0 while there's no reading
+static uint8_t menu_kpsCvText(char* out)
+{
+	float s;
+	if(!FxBus_kpsCvReadout(&s)) return 0;
+	const int16_t c = (int16_t)(s * 100.f + (s >= 0.f ? 0.5f : -0.5f));	//cents from 0 V
+	const int16_t n = (c >= 0) ? (int16_t)((c + 50) / 100) : (int16_t)(-((49 - c) / 100));	//the nearest note
+	int16_t cents = (int16_t)(c - n * 100);
+	memset(out, ' ', 8);
+	if(n < 0)
+	{
+		memcpy(out, "<C 0", 4);
+		return 1;
+	}
+	setNoteName((uint8_t)n, out);
+	out[4] = cents < 0 ? '-' : '+';
+	if(cents < 0) cents = (int16_t)-cents;
+	uint8_t i = 5;
+	if(cents >= 10) out[i++] = (char)('0' + cents / 10);
+	out[i++] = (char)('0' + cents % 10);
+	out[i] = 'c';
+	return 1;
+}
+//Kps: keep the cv column's live reading fresh on its edit screen, at most
+//10 times a second (main loop)
+void menu_kpsTick(uint32_t nowMs)
+{
+	static int16_t shown = INT16_MIN;
+	static uint32_t lastMs;
+	if(!editModeActive || !menu_isKpsDelay())
+	{
+		shown = INT16_MIN;
+		return;
+	}
+	const Page* ap = &menuPages[menu_activePage][(menuIndex & MASK_PAGE) >> PAGE_SHIFT];
+	if(pgm_read_word(&ap->bot1 + (menuIndex & MASK_PARAMETER)) != PAR_FX_P2)
+	{
+		shown = INT16_MIN;
+		return;
+	}
+	float s;
+	const int16_t code = FxBus_kpsCvReadout(&s) ? (int16_t)(s * 100.f + (s >= 0.f ? 0.5f : -0.5f)) : INT16_MAX;
+	if(code == shown || nowMs - lastMs < 100) return;
+	shown = code;
+	lastMs = nowMs;
+	menu_repaintAll();
+}
+//flg (modDelay.h): its feedback column is signed, 63 is none
+static uint8_t menu_isFlangerFeedback(uint16_t parNr)
+{
+	return parNr == PAR_FX_P4 && menu_activePage == FX_MODE_PAGE
+			&& buttonHandler_getMode() != SELECT_MODE_MOD
+			&& activeParameters[PAR_FX_TYPE] == FX_FLANGER;
+}
+//-----------------------------------------------------------------
+//the mod matrix (MOD button) is built for the selected voice, see modMenu.h.
+//It's one screen: any other sub-page is empty (TEXT_EMPTY and PAR_NONE are 0),
+//so looking at one never changes the page being drawn.
+static const Page* menu_modPage(uint8_t subPage)
+{
+	static Page page;
+	_Static_assert(TEXT_EMPTY == 0 && PAR_NONE == 0, "emptyPage relies on zero meaning empty");
+	static const Page emptyPage;
+	if(subPage != 0) return &emptyPage;
+	modMenu_buildPage(menu_activePage, 0, &page);
+	return &page;
+}
 
 /** array holding all the available parameter values*/
 uint8_t mainParameters[NUM_KIT_SLOTS][END_OF_SOUND_PARAMETERS];
@@ -1476,10 +1595,10 @@ static void menu_repaintLoadSavePage()
 static uint8_t has2ndPage(uint8_t menuPage)
 {
 	uint8_t textType;
-	//if in mod matrix, use modMatrixPages instead of menuPages
+	//if in mod matrix, use its page (menu_modPage) instead of menuPages
 	if(buttonHandler_getMode() == SELECT_MODE_MOD)
 	{
-		textType = pgm_read_byte(&modMatrixPages[menu_activePage][menuPage].top1 + 4);
+		textType = pgm_read_byte(&menu_modPage(menuPage)->top1 + 4);
 	}
 	else
 	{
@@ -1503,25 +1622,9 @@ static uint8_t checkScrollSign(uint8_t activePage, uint8_t activeParameter)
 #if 1
 	if(buttonHandler_getMode() == SELECT_MODE_MOD)
 	{
-		if(is2ndPage) {
-			//if we are on 2nd screen, and there are more sub-pages after this show "*" to signify both ways are available
-			if((activePage < 2-1) && (pgm_read_byte(&modMatrixPages[MENU_MIDI_PAGE][activePage+1].top1) != TEXT_EMPTY))
-				return '*';
-			else // on 2nd screen, no sub-pages after this
-				return '<';
-		} else { // on 1st screen
-			if(has2ndPage(activePage)) { // have a second screen
-				if(activePage > 0)  // on first screen and there are sub-pages before this and a second screen after
-					return '*';
-				else
-					return '>';
-			} else { // don't have a second screen
-				if(activePage > 0) // on first screen and have sub-pages before this but not second screen after
-					return '<';
-				else // on first screen, no sub-pages before... would not happen
-					return 0;
-			}
-		}
+		//the mod matrix is one screen per voice (modMenu.h)
+		(void)is2ndPage;
+		return 0;
 	}
 	else
 #endif
@@ -1643,10 +1746,10 @@ void menu_repaintGeneric()
 	uint8_t curParmVal;
 
 	const Page *ap;
-	//if in mod matrix, use modMatrixPages instead of menuPages
+	//if in mod matrix, use its page (menu_modPage) instead of menuPages
 	if(buttonHandler_getMode() == SELECT_MODE_MOD)
 	{
-		ap=&modMatrixPages[menu_activePage][activePage];
+		ap=menu_modPage(activePage);
 	}
 	else
 	{
@@ -1660,6 +1763,8 @@ void menu_repaintGeneric()
 		uint16_t parNr = pgm_read_word(&ap->bot1 + activeParameter);
 
 		curParmVal = activeParameters[parNr];
+		//the FX return is always the global setting, the FX page shows that (globalMix.h)
+		if(parNr == PAR_FX_ROUTING) curParmVal = globalMix_fxReturn();
 
 		// just clear the whole thing
 		memset(&editDisplayBuffer[0][0],' ',16);
@@ -1698,6 +1803,21 @@ void menu_repaintGeneric()
 			//Top row right -> long name
 			strcpy(&editDisplayBuffer[0][8],
 				(const char PROGMEM *)(&longNames[pgm_read_byte(&valueNames[parName].longName)]));
+			//mod matrix: which voice and mod, e.g. "Dr1 Md2 " (modMenu.h)
+			if(buttonHandler_getMode() == SELECT_MODE_MOD && modMenu_isExpanded())
+			{
+				modMenu_editTitle(menu_activePage, &editDisplayBuffer[0][0]);
+			}
+			//Tdl: the time is a note division
+			const uint8_t syncedDelayTime = (parNr == PAR_FX_P1 && menu_isSyncedDelay());
+			if(syncedDelayTime) memcpy(&editDisplayBuffer[0][8], "Division", 8);
+			//Lfi: the range column is the sample rate
+			if(parNr == PAR_FX_P2 && menu_isLofiDelay()) memcpy(&editDisplayBuffer[0][8], "SampleRt", 8);
+			//Kps: note, pitch CV, decay
+			const uint8_t kps = menu_isKpsDelay();
+			if(kps && parNr == PAR_FX_P1) memcpy(&editDisplayBuffer[0][8], "Note    ", 8);
+			if(kps && parNr == PAR_FX_P2) memcpy(&editDisplayBuffer[0][8], "Pitch CV", 8);
+			if(kps && parNr == PAR_FX_P4) memcpy(&editDisplayBuffer[0][8], "Decay   ", 8);
 
 			//Bottom row -> parameter value (set below)
 			switch(parameter_dtypes[parNr] & 0xFF)
@@ -1798,10 +1918,31 @@ void menu_repaintGeneric()
 
 			} //switch(parameters_dtypes[parNr] & 0x0F) end
 
-			//'*': a global routing/mix setting replaces this kit value (globalMix.h)
+			if(menu_isFlangerFeedback(parNr))
+			{
+				numtostrps(&editDisplayBuffer[1][13], (int8_t)(curParmVal - 63));
+			}
+
+			//'.': a global routing/mix setting replaces this kit value (globalMix.h)
 			if(globalMix_isOverridden(parNr, curParmVal))
 			{
-				editDisplayBuffer[1][12] = '*';
+				editDisplayBuffer[1][12] = GLOBALMIX_MARK;
+			}
+			if(syncedDelayTime)
+			{
+				const char* div = delaySync_name(delaySync_division((uint8_t)curParmVal));
+				memset(&editDisplayBuffer[1][0], ' ', 16);
+				memcpy(&editDisplayBuffer[1][13], div, strlen(div));
+			}
+			{
+				char t[3];
+				if(kps && menu_kpsValueText(parNr, (uint8_t)curParmVal, t))
+				{
+					memset(&editDisplayBuffer[1][0], ' ', 16);
+					memcpy(&editDisplayBuffer[1][13], t, 3);
+					//cv: the input's live reading (menu_kpsTick keeps it fresh)
+					if(parNr == PAR_FX_P2 && menu_kpsCvText(&editDisplayBuffer[1][3])) memcpy(&editDisplayBuffer[1][0], "in", 2);
+				}
 			}
 
 		} // parameter type is not automation target
@@ -1839,6 +1980,8 @@ void menu_repaintGeneric()
 			const uint16_t parNr = pgm_read_word(&ap->bot1 + i +is2ndPage);
 
 			curParmVal = activeParameters[parNr];
+			//the FX return is always the global setting, the FX page shows that (globalMix.h)
+			if(parNr == PAR_FX_ROUTING) curParmVal = globalMix_fxReturn();
 
 			//convert the parameter uint8_t value to a 3 place char
 			if(parNr==PAR_NONE) {
@@ -1943,13 +2086,18 @@ void menu_repaintGeneric()
 
 			} // if(parNr==PAR_NONE)
 
+			if(menu_isFlangerFeedback(parNr))
+			{
+				numtostrps(valueAsText, (int8_t)(curParmVal - 63));
+			}
+
 			//write the text to the edit buffer
 			memcpy(&editDisplayBuffer[1][4*i],valueAsText,3);
 
 			//'*': a global routing/mix setting replaces this kit value (globalMix.h)
 			if(parNr != PAR_NONE && globalMix_isOverridden(parNr, curParmVal))
 			{
-				editDisplayBuffer[1][4*i+3] = '*';
+				editDisplayBuffer[1][4*i+3] = GLOBALMIX_MARK;
 			}
 
 		}	// for 1 to 4 .. each menu item
@@ -1963,6 +2111,85 @@ void menu_repaintGeneric()
 			editDisplayBuffer[1][12] = ' ';
 			editDisplayBuffer[1][13] = (char)0xF5;
 			editDisplayBuffer[1][14] = ' ';
+		}
+
+		//voice Mix page, 2nd half: "rnd" and "mut" in the empty columns after
+		//"out" (randomize/mutate the voice, see voiceRandom.h); push runs them,
+		//the knob under "mut" sets the mutate amount in %
+		{
+			const uint8_t mixVoice = menu_voiceMixVoice(menu_activePage, activePage);
+			if(mixVoice < GLOBALMIX_NUM_VOICES && activeParameter > 3)
+			{
+				memcpy(&editDisplayBuffer[0][4], (activeParameter == 5) ? "RND" : "rnd", 3);
+				memcpy(&editDisplayBuffer[0][8], (activeParameter == 6) ? "MUT" : "mut", 3);
+				memcpy(&editDisplayBuffer[1][4], "   ", 3);
+				numtostrpu(&editDisplayBuffer[1][8], globalMix.mutate[mixVoice], ' ');
+			}
+		}
+
+		//Tdl: "div" and the note division instead of the time, the range column
+		//is blank (delaySync.h)
+		if(menu_isSyncedDelay())
+		{
+			for(uint8_t c = 0; c < 4; c++)
+			{
+				const uint16_t p = pgm_read_word(&ap->bot1 + c + is2ndPage);
+				if(p == PAR_FX_P1)
+				{
+					const char* div = delaySync_name(delaySync_division(activeParameters[PAR_FX_P1]));
+					memcpy(&editDisplayBuffer[0][c*4], "div", 3);
+					if(c == activeParameter % 4) upr_three(&editDisplayBuffer[0][c*4]);
+					memset(&editDisplayBuffer[1][c*4], ' ', 4);
+					memcpy(&editDisplayBuffer[1][c*4], div, strlen(div));
+				}
+				else if(p == PAR_FX_P2)
+				{
+					memset(&editDisplayBuffer[0][c*4], ' ', 3);
+					memset(&editDisplayBuffer[1][c*4], ' ', 4);
+				}
+			}
+		}
+		//Kps: "not" "cv" "dec", and the note and CV input by name (kpsDelay.h)
+		if(menu_isKpsDelay())
+		{
+			for(uint8_t c = 0; c < 4; c++)
+			{
+				const uint16_t p = pgm_read_word(&ap->bot1 + c + is2ndPage);
+				const char* head = (p == PAR_FX_P1) ? "not" : (p == PAR_FX_P2) ? "cv " : (p == PAR_FX_P4) ? "dec" : 0;
+				if(!head) continue;
+				memcpy(&editDisplayBuffer[0][c*4], head, 3);
+				if(c == activeParameter % 4) upr_three(&editDisplayBuffer[0][c*4]);
+				char t[3];
+				if(menu_kpsValueText(p, activeParameters[p], t))
+				{
+					memset(&editDisplayBuffer[1][c*4], ' ', 4);
+					memcpy(&editDisplayBuffer[1][c*4], t, 3);
+				}
+			}
+		}
+		//Lfi: "srt" instead of the range (lofiDelay.h)
+		if(menu_isLofiDelay())
+		{
+			for(uint8_t c = 0; c < 4; c++)
+			{
+				if(pgm_read_word(&ap->bot1 + c + is2ndPage) == PAR_FX_P2)
+				{
+					memcpy(&editDisplayBuffer[0][c*4], "srt", 3);
+					if(c == activeParameter % 4) upr_three(&editDisplayBuffer[0][c*4]);
+				}
+			}
+		}
+
+		//mod matrix: "dr1 md1 md2 md3" or "dr1 src amt dst", and what the
+		//first column shows (modMenu.h)
+		if(buttonHandler_getMode() == SELECT_MODE_MOD)
+		{
+			for(uint8_t c = 0; c < 4; c++)
+			{
+				modMenu_header(menu_activePage, c, &editDisplayBuffer[0][c*4]);
+				if(c == activeParameter % 4) upr_three(&editDisplayBuffer[0][c*4]);
+			}
+			modMenu_firstValue(&editDisplayBuffer[1][0]);
 		}
 	} // if editmode not active
 }
@@ -2998,6 +3225,32 @@ void menu_parseEncoder(int8_t inc, uint8_t button)
 			menu_repaintAll();
 			return;
 		}
+		if(btnClicked && !screensaver_Active && !editModeActive
+				&& !mixMenu_isActive() && !cfgMenu_isActive() && !lsMenu_isActive()
+				&& menu_isVoiceMixAction(menu_activePage, (menuIndex&MASK_PAGE)>>PAGE_SHIFT, menuIndex&MASK_PARAMETER))
+		{
+			//push on "rnd" / "mut" (voice Mix page) runs it instead of edit mode
+			const uint8_t voice = menu_voiceMixVoice(menu_activePage, (menuIndex&MASK_PAGE)>>PAGE_SHIFT);
+			lastEncoderButton = button;
+			screensaver_touch();
+			if((menuIndex&MASK_PARAMETER) == 5) lsMenu_randomizeVoice();
+			else lsMenu_mutateVoice(globalMix.mutate[voice]);
+			menu_repaintAll();
+			return;
+		}
+		if(btnClicked && !screensaver_Active && !editModeActive
+				&& !mixMenu_isActive() && !cfgMenu_isActive() && !lsMenu_isActive()
+				&& buttonHandler_getMode() == SELECT_MODE_MOD
+				&& modMenu_isPushAction(menuIndex&MASK_PARAMETER))
+		{
+			//mod matrix: push on "att"/"mod" shows the next one, push on a mod
+			//in the overview opens it (modMenu.h)
+			lastEncoderButton = button;
+			screensaver_touch();
+			menuIndex = modMenu_push(menuIndex&MASK_PARAMETER);	//sub-page 0
+			menu_repaintAll();
+			return;
+		}
 		if(btnClicked)
 		{
 
@@ -3118,6 +3371,16 @@ void menu_parseEncoder(int8_t inc, uint8_t button)
 // called when edit mode is active
 // encoder controls parameter value
 // given a delta, will apply that to the current parameter
+//FX page: its FX return column edits the global FX return (globalMix.h), the
+//same setting as fx on the routing page. The kit's own value is left alone.
+static uint8_t menu_stepFxReturn(int16_t steps)
+{
+	if(steps == 0 || !globalMix_stepFxReturn(steps)) return 0;
+	globalMix_markChanged(); //saved with the global settings on the next mode button
+	preset_sendParameter(PAR_FX_ROUTING);
+	return 1;
+}
+//-----------------------------------------------------------------
 static void menu_encoderChangeParameter(int8_t inc)
 {
 
@@ -3130,17 +3393,38 @@ static void menu_encoderChangeParameter(int8_t inc)
 	uint16_t paramNr;
 	if(buttonHandler_getMode() == SELECT_MODE_MOD)
 	{
-		paramNr		= pgm_read_word(&modMatrixPages[menu_activePage][activePage].bot1 + activeParameter);
+		paramNr		= pgm_read_word(&menu_modPage(activePage)->bot1 + activeParameter);
 	}
 	else
 	{
 		paramNr		= pgm_read_word(&menuPages[menu_activePage][activePage].bot1 + activeParameter);
 	}
+	if(paramNr == PAR_FX_ROUTING)
+	{
+		//the global FX return, not the kit's value
+		menu_stepFxReturn(inc);
+		return;
+	}
+
 	//uint8_t *paramValue = &mainParameters[paramNr];
 	uint8_t *paramValue;
 
 	paramValue = &activeParameters[paramNr];
 	const uint8_t undoOldValue = *paramValue; //for undo, see below
+
+	//Tdl: the encoder steps one note division at a time (delaySync.h)
+	if(paramNr == PAR_FX_P1 && menu_isSyncedDelay())
+	{
+		inc = (int8_t)(delaySync_step(*paramValue, inc) - *paramValue);
+		if(inc == 0) return;
+	}
+	//Kps: one semitone, or one CV input, at a time (kpsDelay.h)
+	if((paramNr == PAR_FX_P1 || paramNr == PAR_FX_P2) && menu_isKpsDelay())
+	{
+		const uint8_t to = (paramNr == PAR_FX_P1) ? kps_noteStep(*paramValue, inc) : kps_cvStep(*paramValue, inc);
+		inc = (int8_t)(to - *paramValue);
+		if(inc == 0) return;
+	}
 
 	//increase parameter value
 	if(inc>0) //positive increase
@@ -3392,6 +3676,21 @@ static uint8_t menu_isPerfMixItem(uint8_t page, uint8_t subPage, uint8_t item)
 	return (page == PERF_PAGE) && (subPage == 0) && (item == 3) && (buttonHandler_getMode() != SELECT_MODE_MOD);
 }
 
+//voice Mix page (vol pan srt drv / out ...): voice 0..5, or 0xFF for any other page
+static uint8_t menu_voiceMixVoice(uint8_t page, uint8_t subPage)
+{
+	if(page > VOICE7_PAGE || subPage >= NUM_SUB_PAGES || buttonHandler_getMode() == SELECT_MODE_MOD) return 0xFF;
+	const uint16_t out = pgm_read_word(&menuPages[page][subPage].bot5);
+	if(out < PAR_AUDIO_OUT1 || out >= PAR_AUDIO_OUT1 + GLOBALMIX_NUM_VOICES) return 0xFF;
+	return (uint8_t)(out - PAR_AUDIO_OUT1);
+}
+
+//"rnd" and "mut" (6th and 7th entries) on a voice Mix page
+static uint8_t menu_isVoiceMixAction(uint8_t page, uint8_t subPage, uint8_t item)
+{
+	return (item == 5 || item == 6) && menu_voiceMixVoice(page, subPage) < GLOBALMIX_NUM_VOICES;
+}
+
 static void menu_moveToMenuItem(int8_t inc)
 {
 
@@ -3444,11 +3743,17 @@ checkvalid:
 	// read the new param
 	if(buttonHandler_getMode() == SELECT_MODE_MOD)
 	{
-		param = pgm_read_byte(&modMatrixPages[menu_activePage][activePage].top1 + activeParameter);
+		param = pgm_read_byte(&menu_modPage((uint8_t)activePage)->top1 + activeParameter);
 	}
 	else
 	{
 		param = pgm_read_byte(&menuPages[menu_activePage][activePage].top1 + activeParameter);
+	}
+	//Tdl doesn't use the delay's range: the cursor skips it (delaySync.h)
+	if(buttonHandler_getMode() != SELECT_MODE_MOD && menu_isSyncedDelay()
+			&& pgm_read_word(&menuPages[menu_activePage][activePage].bot1 + activeParameter) == PAR_FX_P2)
+	{
+		param = TEXT_SKIP;
 	}
 	if(param == TEXT_SKIP) {
 		if(allowedSkips--) // skip this one and check the next
@@ -3457,7 +3762,9 @@ checkvalid:
 			return; // would never happen unless we have > 3 skips in a row
 	}
 
-	if(param == TEXT_EMPTY && !menu_isPerfMixItem(menu_activePage, (uint8_t)activePage, (uint8_t)activeParameter)) // disallow the change
+	if(param == TEXT_EMPTY
+			&& !menu_isPerfMixItem(menu_activePage, (uint8_t)activePage, (uint8_t)activeParameter)
+			&& !menu_isVoiceMixAction(menu_activePage, (uint8_t)activePage, (uint8_t)activeParameter)) // disallow the change
 		return;
 
 	// set the change
@@ -3553,7 +3860,7 @@ void menu_switchSubPage(uint8_t subPageNr, uint8_t toggle)
 			if(buttonHandler_getMode() == SELECT_MODE_MOD)
 			{
 				if(activePage < NUM_SUB_PAGES-1 &&
-				   pgm_read_byte(&modMatrixPages[menu_activePage][activePage+1].top1) != TEXT_EMPTY) {
+				   pgm_read_byte(&menu_modPage((uint8_t)(activePage+1))->top1) != TEXT_EMPTY) {
 					activePage++;
 				} else {
 					activePage=0;
@@ -3602,6 +3909,37 @@ void menu_switchSubPage(uint8_t subPageNr, uint8_t toggle)
 	menuIndex = (uint8_t)( (activePage << PAGE_SHIFT) | activeParameter);
 }
 
+//-----------------------------------------------------------------
+//mod matrix (modMenu.h), opened from another screen: cursor < 0 gives the
+//overview with mod 1 selected, otherwise the column the LFO page was opened
+//from (MOD + voice button, then MOD back)
+void menu_modMatrixEnter(int8_t cursor)
+{
+	editModeActive = 0;
+	if(cursor < 0)
+	{
+		modMenu_collapse();
+		cursor = 1;
+	}
+	menuIndex = (uint8_t)(cursor & MASK_PARAMETER);	//sub-page 0
+	menu_repaintAll();
+}
+//-----------------------------------------------------------------
+//MOD in the mod matrix's expanded view: back to the overview. 1 if it did.
+uint8_t menu_modMatrixBack(void)
+{
+	const uint8_t column = modMenu_back();
+	if(column == 0xFF) return 0;
+	editModeActive = 0;
+	menuIndex = column;	//sub-page 0, on that mod
+	menu_repaintAll();
+	return 1;
+}
+//-----------------------------------------------------------------
+uint8_t menu_modMatrixCursor(void)
+{
+	return menuIndex & MASK_PARAMETER;
+}
 //-----------------------------------------------------------------
 void menu_resetActiveParameter()
 {
@@ -4330,7 +4668,7 @@ uint8_t menu_getDisplayParameterType(uint8_t pos)
 	uint16_t paramNr;
 	if(buttonHandler_getMode() == SELECT_MODE_MOD)
 	{
-		paramNr				= pgm_read_word(&modMatrixPages[menu_activePage][activePage].bot1 +	pos + isOn2ndPage);
+		paramNr				= pgm_read_word(&menu_modPage(activePage)->bot1 +	pos + isOn2ndPage);
 	}
 	else
 	{
@@ -4346,6 +4684,9 @@ uint8_t menu_parseKnobValue(uint8_t potNr, int16_t diff)
 	screensaver_touch();
 	preset_touchTimer(PRESET_KIT_TIMER);
 
+	//a knob that just opened another screen waits for a pause (knobGuard.h)
+	if(!knobGuard_pass(potNr, HAL_GetTick())) return 0;
+
 	const uint8_t activePage		= (menuIndex&MASK_PAGE)>>PAGE_SHIFT;
 	const uint8_t activeParameter	= menuIndex & MASK_PARAMETER;
 	const uint8_t isOn2ndPage		= ( activeParameter > 3) * 4;
@@ -4353,7 +4694,7 @@ uint8_t menu_parseKnobValue(uint8_t potNr, int16_t diff)
 	uint16_t paramNr;
 	if(buttonHandler_getMode() == SELECT_MODE_MOD)
 	{
-		paramNr				= pgm_read_word(&modMatrixPages[menu_activePage][activePage].bot1 +	potNr + isOn2ndPage);
+		paramNr				= pgm_read_word(&menu_modPage(activePage)->bot1 +	potNr + isOn2ndPage);
 	}
 	else
 	{
@@ -4380,6 +4721,7 @@ uint8_t menu_parseKnobValue(uint8_t potNr, int16_t diff)
 	if(menu_activePage == PERF_PAGE && menu_getSubPage() == 0 && potNr == 3 && diff != 0) {
 		//knob 4 under "mix" on Perform page 1 opens the mixer
 		mixMenu_open();
+		knobGuard_block(potNr); //the rest of this turn doesn't edit the mixer
 		return 1;
 	}
 	if(cfgMenu_isActive()) {
@@ -4390,6 +4732,42 @@ uint8_t menu_parseKnobValue(uint8_t potNr, int16_t diff)
 		//the Load/Save menu (lsMenu.c) and the kit pages opened from it
 		const int8_t ls = lsMenu_handleKnob(potNr, (int8_t)diff);
 		if(ls >= 0) return (uint8_t)ls;
+	}
+	{
+		//voice Mix page, 2nd half: the knob under "mut" sets the mutate amount;
+		//the knobs under "rnd" and the empty 4th column do nothing
+		const uint8_t mixVoice = menu_voiceMixVoice(menu_activePage, activePage);
+		if(mixVoice < GLOBALMIX_NUM_VOICES && isOn2ndPage && potNr >= 1)
+		{
+			if(potNr == 2 && diff != 0)
+			{
+				int16_t amount = (int16_t)(globalMix.mutate[mixVoice] + diff);
+				if(amount < 0) amount = 0;
+				if(amount > VOICERANDOM_MUTATE_MAX) amount = VOICERANDOM_MUTATE_MAX;
+				if(amount != globalMix.mutate[mixVoice])
+				{
+					globalMix.mutate[mixVoice] = (uint8_t)amount;
+					globalMix_markChanged(); //saved with the global settings on the next mode button
+				}
+				return 1;
+			}
+			return 0;
+		}
+	}
+	if(buttonHandler_getMode() == SELECT_MODE_MOD && potNr == 0)
+	{
+		//mod matrix: knob 1 picks what the bottom row shows, or the mod in
+		//the expanded view (modMenu.h)
+		return modMenu_knob1((int8_t)diff);
+	}
+	if(paramNr == PAR_FX_ROUTING)
+	{
+		//the global FX return, not the kit's value
+		return menu_stepFxReturn(diff);
+	}
+	if(paramNr == PAR_FX_P2 && menu_isSyncedDelay())
+	{
+		return 0;	//Tdl doesn't use the range (delaySync.h)
 	}
 	if( (menu_activePage == SAVE_PAGE) || (menu_activePage == LOAD_PAGE)) {
 		int16_t tmpValue = saveScreenPots[potNr] + diff;
@@ -4891,4 +5269,35 @@ void menu_lsReloadCurrentKit(void)
 	HAL_TIM_Base_Stop_IT(&htim2);	//calc sample interrupt - prio 1
 #endif
 	menu_repaintAll();
+}
+
+//value range of a kit parameter, as the knobs limit it (lsMenu_glue.c)
+void menu_lsParamRange(uint16_t idx, uint8_t *lo, uint8_t *hi)
+{
+	*lo = 0;
+	*hi = 127;
+	switch(parameter_dtypes[idx] & 0xFF)
+	{
+	case DTYPE_0B255:		*hi = 255; break;
+	case DTYPE_VOICE_LFO:	*lo = 1; *hi = 6; break;
+	case DTYPE_1B16:		*lo = 1; *hi = 16; break;
+	case DTYPE_1B64:		*lo = 1; *hi = 64; break;
+	case DTYPE_0B15:		*hi = 15; break;
+	case DTYPE_ON_OFF:
+	case DTYPE_0b1:			*hi = 1; break;
+	case DTYPE_PM100:		*hi = 200; break;
+	case DTYPE_0B100:		*hi = 100; break;
+	case DTYPE_MENU:
+	{
+		const uint8_t n = getMaxEntriesForMenu((uint8_t)(parameter_dtypes[idx] >> 8));
+		*hi = n ? (uint8_t)(n - 1) : 0;
+		break;
+	}
+	case DTYPE_TARGET_SELECTION_CV:
+	case DTYPE_TARGET_SELECTION_VELO:
+	case DTYPE_TARGET_SELECTION_LFO:
+		*lo = *hi = activeParameters[idx]; //routing: never changed by randomize/mutate
+		break;
+	default: break;
+	}
 }

@@ -24,6 +24,7 @@
 
 #include "main.h"
 #include "Soundengine/MIDI/MidiVoiceControl.h"
+#include "clockSync.h"
 
 uint8_t trigger_dividerClockOut1 = PRE_4_PPQ_OUT;
 //uint8_t trigger_dividerClockOut2 = PRE_4_PPQ;
@@ -236,11 +237,12 @@ void EXTI4_IRQHandler(void)
 	}
 }
 
-uint8_t Trigger_getAccent(uint8_t voice)
+//1 while accent input 0..5 is high (also used as a clock input, clockSync.h)
+uint8_t Trigger_accentPinActive(uint8_t accent)
 {
 	//Input signal inverted -> transistor input... 1=Off, 0=On
 	uint16_t pinState = 1;
-	switch(voice)
+	switch(accent)
 	{
 	case 0:
 		pinState = (Accent_1_GPIO_Port->IDR & Accent_1_Pin);
@@ -270,8 +272,18 @@ uint8_t Trigger_getAccent(uint8_t voice)
 	default:
 		break;
 	}
+	return pinState == 0;
+}
 
-	if(pinState==0)
+uint8_t Trigger_getAccent(uint8_t voice)
+{
+	//voices 6 and 7 (closed/open hihat) share accent input 6
+	const uint8_t accent = (voice >= 5) ? 5 : voice;
+
+	//an accent input used as the clock gives its voice no accents (clockSync.h)
+	if(clockSync_isAccentClock(accent)) return LOW_VOLUME;
+
+	if(Trigger_accentPinActive(accent))
 	{
 		return 127;
 	}
@@ -304,6 +316,7 @@ void EXTI15_10_IRQHandler(void)
 		__HAL_GPIO_EXTI_CLEAR_IT(GPIO_PIN_10);
 
 		voiceTriggered[2] = 1;
+		clockSync_triggerInput(2, HAL_GetTick()); //a steady drum can be the clock
 	}
 
 	if(__HAL_GPIO_EXTI_GET_IT(GPIO_PIN_11) != RESET)
@@ -311,6 +324,7 @@ void EXTI15_10_IRQHandler(void)
 		__HAL_GPIO_EXTI_CLEAR_IT(GPIO_PIN_11);
 
 		voiceTriggered[1] = 1;
+		clockSync_triggerInput(1, HAL_GetTick()); //a steady drum can be the clock
 	}
 
 	if(__HAL_GPIO_EXTI_GET_IT(GPIO_PIN_12) != RESET)
@@ -318,6 +332,7 @@ void EXTI15_10_IRQHandler(void)
 		__HAL_GPIO_EXTI_CLEAR_IT(GPIO_PIN_12);
 
 		voiceTriggered[5] = 1;
+		clockSync_triggerInput(5, HAL_GetTick()); //a steady drum can be the clock
 	}
 
 	if(__HAL_GPIO_EXTI_GET_IT(GPIO_PIN_13) != RESET)
@@ -325,6 +340,7 @@ void EXTI15_10_IRQHandler(void)
 		__HAL_GPIO_EXTI_CLEAR_IT(GPIO_PIN_13);
 
 		voiceTriggered[4] = 1;
+		clockSync_triggerInput(4, HAL_GetTick()); //a steady drum can be the clock
 	}
 
 	if(__HAL_GPIO_EXTI_GET_IT(GPIO_PIN_14) != RESET)
@@ -332,6 +348,7 @@ void EXTI15_10_IRQHandler(void)
 		__HAL_GPIO_EXTI_CLEAR_IT(GPIO_PIN_14);
 
 		voiceTriggered[3] = 1;
+		clockSync_triggerInput(3, HAL_GetTick()); //a steady drum can be the clock
 	}
 
 	if(__HAL_GPIO_EXTI_GET_IT(GPIO_PIN_15) != RESET)
@@ -339,6 +356,7 @@ void EXTI15_10_IRQHandler(void)
 		__HAL_GPIO_EXTI_CLEAR_IT(GPIO_PIN_15);
 
 		voiceTriggered[0] = 1;
+		clockSync_triggerInput(0, HAL_GetTick()); //a steady drum can be the clock
 	}
 	/*
 	  // EXTI line interrupt detected
@@ -366,6 +384,7 @@ void EXTI9_5_IRQHandler(void)
 		__HAL_GPIO_EXTI_CLEAR_IT(GPIO_PIN_9);
 
 		const uint8_t voice = 6;
+		clockSync_triggerInput(6, HAL_GetTick()); //open hihat input as the clock
 		if(voiceLoad_isApplying(5))
 		{
 			/* voice 6's sound is being changed: start this note on the next

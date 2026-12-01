@@ -5,4 +5,14 @@ test_menu
 test_cfg
 test_mix
 test_undo
+test_random
+test_clock
+test_modmenu
+test_delaysync
+test_reverb
 gen/
+test_moddelay
+test_lofidelay
+test_halfrate
+test_delayfx
+test_kpsdelay

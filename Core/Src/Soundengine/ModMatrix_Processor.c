@@ -12,6 +12,7 @@
  * NOTICE.md. See LICENSE and NOTICE.md in the root of the repository.
  */
 
+#include "clockSync.h"
 #include <Soundengine/ModMatrix_Processor.h>
 #include "Soundengine/config.h"
 #include "Soundengine/DSPAudio/modulationNode.h"
@@ -104,5 +105,5 @@ void CV_process()
 
 float CV_getBpm()
 {
- return 0.f;
+ return clockSync_bpm(); //clock input or tempo set by hand (clockSync.h)
 }

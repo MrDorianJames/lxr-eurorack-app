@@ -60,6 +60,8 @@ add_library(lxr_ui OBJECT
     Src/menu/cfgMenu_glue.c
     Src/menu/mixMenu.c
     Src/menu/mixMenu_glue.c
+    Src/menu/modMenu.c
+    Src/menu/knobGuard.c
     Src/menu/screensaver.c
 )
 
@@ -72,7 +74,10 @@ add_library(lxr_preset OBJECT
     Src/Preset/voiceLoad.c
     Src/Preset/voiceLoad_engine.c
     Src/Preset/undo.c
+    Src/Preset/voiceRandom.c
     Src/globalMix.c
+    Src/clockSync.c
+    Src/clockSync_glue.c
 )
 
 # DSP building blocks, drum voices and master effects.
@@ -103,6 +108,18 @@ add_library(lxr_dsp OBJECT
     Src/Soundengine/DSPAudio/wavetable.c
     Src/Soundengine/DSPAudio/FX/Compressor.c
     Src/Soundengine/DSPAudio/FX/Delay.c
+    Src/Soundengine/DSPAudio/FX/delaySync.c
+    Src/Soundengine/DSPAudio/FX/cloudsReverb.c
+    Src/Soundengine/DSPAudio/FX/cloudsReverb_glue.c
+    Src/Soundengine/DSPAudio/FX/modDelay.c
+    Src/Soundengine/DSPAudio/FX/modDelay_glue.c
+    Src/Soundengine/DSPAudio/FX/lofiDelay.c
+    Src/Soundengine/DSPAudio/FX/lofiDelay_glue.c
+    Src/Soundengine/DSPAudio/FX/halfRate.c
+    Src/Soundengine/DSPAudio/FX/delayHalfRate.c
+    Src/Soundengine/DSPAudio/FX/delaySwitch.c
+    Src/Soundengine/DSPAudio/FX/kpsDelay.c
+    Src/Soundengine/DSPAudio/FX/kpsDelay_glue.c
     Src/Soundengine/DSPAudio/FX/Distortion.c
     Src/Soundengine/DSPAudio/FX/FxRamBuffer.c
     Src/Soundengine/DSPAudio/FX/Reverb.c

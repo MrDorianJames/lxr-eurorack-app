@@ -32,9 +32,26 @@ void Delay_init(Delay* d)
 	//lpShaper.setShape(0.9f);
 	//hpShaper.setShape(-0.9f);
 	d->interpStep = d->interpValue = 0;
+	d->syncSamples = 0.f;
 
 	initOnePole(&d->tone);
 	initOnePole(&d->tone2);
+
+	d->halfRate = 0;
+	d->mem = FX_BUFFER;
+	d->mask = FX_BUFFER_SIZE;
+	LofiDelay_init(&d->lofi, FX_BUFFER, lofiDelay_history, REAL_FS);
+	KpsDelay_init(&d->kps, FX_BUFFER, REAL_FS);
+	Delay_resetCustom(d);
+}
+//the custom types' state back to silence, after the FX buffer was cleared
+void Delay_resetCustom(Delay* d)
+{
+	d->halfPhase = 0;
+	HalfRate_reset(&d->halfIn);
+	HalfRate_reset(&d->halfOut);
+	LofiDelay_reset(&d->lofi);
+	KpsDelay_reset(&d->kps);
 }
 
 float interpolate_s16(float a, float b, float x)
@@ -51,8 +68,9 @@ void Delay_calcBufferPingPong(Delay* d, uint8_t bufferIdx)
 		//calc with read pointer 0
 		uint32_t pos2 = d->oldRead+1;
 		pos2 = pos2 & (halfsize);
-		d->tmpBuffer[0] = interpolate_s16((float)FX_BUFFER[d->oldRead], (float)FX_BUFFER[pos2],d->fracReadOld)*32767.f ;
-		d->tmpBuffer2[0] = interpolate_s16((float)FX_BUFFER[halfsize + d->oldRead], (float)FX_BUFFER[halfsize + pos2],d->fracReadOld)*32767.f ;
+		//(ping-pong's two halves are in the first 32k samples of its memory, d->mem)
+		d->tmpBuffer[0] = interpolate_s16((float)d->mem[d->oldRead], (float)d->mem[pos2],d->fracReadOld)*32767.f ;
+		d->tmpBuffer2[0] = interpolate_s16((float)d->mem[halfsize + d->oldRead], (float)d->mem[halfsize + pos2],d->fracReadOld)*32767.f ;
 		d->oldRead++;
 		d->oldRead = d->oldRead & (halfsize);
 	} else
@@ -60,8 +78,8 @@ void Delay_calcBufferPingPong(Delay* d, uint8_t bufferIdx)
 		//calc with read pointetr 2
 		uint32_t pos2 = d->newRead+1;
 		pos2 = pos2 & (halfsize);
-		d->tmpBuffer[1] = interpolate_s16((float)FX_BUFFER[d->newRead], (float)FX_BUFFER[pos2],d->fracReadNew)*32767.f;
-		d->tmpBuffer2[1] = interpolate_s16((float)FX_BUFFER[halfsize + d->newRead], (float)FX_BUFFER[halfsize + pos2],d->fracReadNew)*32767.f;
+		d->tmpBuffer[1] = interpolate_s16((float)d->mem[d->newRead], (float)d->mem[pos2],d->fracReadNew)*32767.f;
+		d->tmpBuffer2[1] = interpolate_s16((float)d->mem[halfsize + d->newRead], (float)d->mem[halfsize + pos2],d->fracReadNew)*32767.f;
 		d->newRead++;
 		d->newRead = d->newRead & (halfsize);
 	}
@@ -73,19 +91,22 @@ void Delay_calcBuffer(Delay* d, uint8_t bufferIdx)
 	if(bufferIdx==0)
 	{
 		//calc with read pointer 0
+		//(Del's memory is FX_BUFFER, Tdl's its own: d->mem, d->mask)
+		d->oldRead = d->oldRead & (d->mask);	//(in case the memory was just switched)
 		uint32_t pos2 = d->oldRead+1;
-		pos2 = pos2 & (FX_BUFFER_SIZE);
-		d->tmpBuffer[0] = interpolate_s16((float)FX_BUFFER[d->oldRead], (float)FX_BUFFER[pos2],d->fracReadOld)*32767.f ;
+		pos2 = pos2 & (d->mask);
+		d->tmpBuffer[0] = interpolate_s16((float)d->mem[d->oldRead], (float)d->mem[pos2],d->fracReadOld)*32767.f ;
 		d->oldRead++;
-		d->oldRead = d->oldRead & (FX_BUFFER_SIZE);
+		d->oldRead = d->oldRead & (d->mask);
 	} else
 	{
 		//calc with read pointetr 2
+		d->newRead = d->newRead & (d->mask);
 		uint32_t pos2 = d->newRead+1;
-		pos2 = pos2 & (FX_BUFFER_SIZE);
-		d->tmpBuffer[1] = interpolate_s16((float)FX_BUFFER[d->newRead], (float)FX_BUFFER[pos2],d->fracReadNew)*32767.f ;;
+		pos2 = pos2 & (d->mask);
+		d->tmpBuffer[1] = interpolate_s16((float)d->mem[d->newRead], (float)d->mem[pos2],d->fracReadNew)*32767.f ;;
 		d->newRead++;
-		d->newRead = d->newRead & (FX_BUFFER_SIZE);
+		d->newRead = d->newRead & (d->mask);
 	}
 }
 
@@ -96,6 +117,12 @@ void Delay_processPingPong(Delay *d, int16_t *fxBuffer,int16_t* outL, int16_t* o
 	int32_t x;
 	int32_t* stereoOut = (int32_t*)outL;
 	int16_t* monoOut = outL;
+
+	//the pointers may come from Del or Tdl, which use more memory: keep them
+	//in the half that ping-pong reads and writes
+	d->write &= FX_BUFFER_SIZE>>1;
+	d->oldRead &= FX_BUFFER_SIZE>>1;
+	d->newRead &= FX_BUFFER_SIZE>>1;
 
 	for(uint8_t i=0;i<size;i++)
 	{
@@ -150,14 +177,14 @@ void Delay_processPingPong(Delay *d, int16_t *fxBuffer,int16_t* outL, int16_t* o
 			float val = itg/32767.f;
 			if(val > 1.f) val = 1.f;
 			else if(val < -1.f) val = -1.f;
-			FX_BUFFER[(FX_BUFFER_SIZE>>1) + d->write] = (__fp16)val;//(itg/32767.f);
+			d->mem[(FX_BUFFER_SIZE>>1) + d->write] = (__fp16)val;//(itg/32767.f);
 
 			//right delay line
 			itg = (__QADD16(fxBuffer[idx2] , (int16_t)(outR*d->feedback)));
 			val = itg/32767.f;
 			if(val > 1.f) val = 1.f;
 			else if(val < -1.f) val = -1.f;
-			FX_BUFFER[d->write++] = (__fp16)val;//(itg/32767.f);
+			d->mem[d->write++] = (__fp16)val;//(itg/32767.f);
 			//*signalFeedback = out;
 
 			d->write &= FX_BUFFER_SIZE>>1;
@@ -196,6 +223,28 @@ void Delay_process(Delay *d, int16_t *fxBuffer,int16_t* outL, int16_t* outR, uin
 	int32_t x;
 	int32_t* stereoOut = (int32_t*)outL;
 	int16_t* monoOut = outL;
+
+	//Lfi and Kps have engines of their own, Tdl a half-rate one for long divisions
+	if(d->delayType == DELAY_LOFI)
+	{
+		LofiDelay_process(&d->lofi, fxBuffer, outL, outR, size, channels, dryWet);
+		return;
+	}
+	if(d->delayType == DELAY_KPS)
+	{
+		KpsDelay_process(&d->kps, fxBuffer, outL, outR, size, channels, dryWet);
+		return;
+	}
+	//Tdl uses all of its own memory, the others 32k samples of either memory
+	//(delaySwitch.h); a mask that doesn't fit the type is put right here
+	if(d->delayType == DELAY_SYNCED ? (d->mem != delaySyncMemory || d->mask != DELAY_SYNC_MEMORY_SIZE) : d->mask != FX_BUFFER_SIZE)
+		Delay_useMemory(d, d->mem);
+	if(d->halfRate)
+	{
+		Delay_processHalfRate(d, fxBuffer, outL, outR, size, channels, dryWet);
+		return;
+	}
+
 	for(uint8_t i=0;i<size;i++)
 	{
 
@@ -295,10 +344,11 @@ void Delay_process(Delay *d, int16_t *fxBuffer,int16_t* outL, int16_t* outR, uin
 			float val = itg/32767.f;
 			if(val > 1.f) val = 1.f;
 			else if(val < -1.f) val = -1.f;
-			FX_BUFFER[d->write++] = (__fp16)val;//(itg/32767.f);
+			d->write &= d->mask;
+			d->mem[d->write++] = (__fp16)val;//(itg/32767.f);
 			//*signalFeedback = out;
 
-			d->write &= FX_BUFFER_SIZE;
+			d->write &= d->mask;
 
 
 			//*fxBuffer = out;//dryWetMixer(out,*signalAudio,d->dryWet);
@@ -331,7 +381,7 @@ float interpolate(float a, float b, float x)
 }
 float calcDelayTime(Delay* d, float timeCv)
 {
-	if(d->delayType == DELAY_NORMAL)
+	if(!Delay_isPingPong(d))
 	{
 		const float min = interpolate(LOW_MIN,HI_MIN,d->range);
 		const float max = interpolate(LOW_MAX,HI_MAX,d->range);
@@ -360,6 +410,10 @@ void Delay_setDelayTime(Delay* d, float t)
 
 		//uint32_t offset = medianFilter(delayTime*SRAM_SIZE*range);
 		float offset =  /*medianFilter*/(calcDelayTime(d, d->delayTime * d->range));
+		//Tdl: the time comes from the note division and the tempo (delaySync.h);
+		//at half rate the memory holds one sample for every two
+		if(d->delayType == DELAY_SYNCED && d->syncSamples > 0.f)
+			offset = d->halfRate ? d->syncSamples * 0.5f : d->syncSamples;
 		//timeBuffer.write(offset);
 		//offset = timeBuffer.getAverage();
 
@@ -373,9 +427,9 @@ void Delay_setDelayTime(Delay* d, float t)
 		d->newRead = (d->write-1-  offItg);
 
 		//read = (uint32_t)(write-t*44100);
-		if(d->delayType == DELAY_NORMAL)
+		if(!Delay_isPingPong(d))
 		{
-			d->newRead = d->newRead & (FX_BUFFER_SIZE);
+			d->newRead = d->newRead & (d->mask);
 		}
 		else
 		{

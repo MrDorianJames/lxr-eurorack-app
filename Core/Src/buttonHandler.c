@@ -14,6 +14,8 @@
 #include "menu/cfgMenu.h"
 #include "menu/mixMenu.h"
 #include "menu/lsMenu.h"
+#include "menu/modMenu.h"
+#include "globalMix.h"
 #include <frontPanelParser_ui.h>
 #include "buttonHandler.h"
 #include "menu/menu.h"
@@ -336,7 +338,8 @@ static void buttonHandler_handleModeButtons(uint8_t mode) {
 	//any mode button closes the mixer (Perf steps back to the Perform page);
 	//changed global volume/pan settings are saved now (mixMenu.h)
 	mixMenu_close();
-	if(mixMenu_takeChanged())
+	//also saved now: mutate amounts changed on a voice Mix page (globalMix.h)
+	if(mixMenu_takeChanged() | globalMix_takeChanged())
 	{
 		preset_saveGlobals();
 	}
@@ -377,7 +380,7 @@ static void buttonHandler_handleModeButtons(uint8_t mode) {
 			//update the status LED
 			led_setMode2(buttonHandler_stateMemory.selectButtonMode);
 
-			//menu special case since we use modMatrixPages!!!
+			//menu special case: the mod matrix screens follow the voice (modMenu.h)
 			toggle = toggle?(menu_activePage == menu_getActiveVoice()):0;
 			menu_activePage = menu_getActiveVoice();
 			menu_switchSubPage(0,toggle);
@@ -1583,6 +1586,55 @@ void buttonHandler_voiceButtonReleased(uint8_t voiceNr)
 }
 //--------------------------------------------------------
 // one of the 7 voice buttons pressed
+//--------------------------------------------------------
+//LFO pages: MOD + voice button N opens LFO N (the 7th button, open hihat,
+//opens LFO 6). Pressing MOD again goes back to the mod matrix of the voice
+//that was selected before, on the same mod matrix screen if it was opened
+//from there.
+static uint8_t buttonHandler_modHeld = 0;
+static int8_t  buttonHandler_lfoReturnVoice = -1;	//-1: nothing to go back to
+static int8_t  buttonHandler_lfoReturnCursor = -1;	//mod matrix column, -1: its overview
+//MOD pressed in a mod's expanded view: back to the overview when MOD is
+//released, unless it was held for MOD + voice button (modMenu.h)
+static uint8_t buttonHandler_modBackPending = 0;
+
+static void buttonHandler_openLfoPage(uint8_t voice)	//voice 0..6
+{
+	if(buttonHandler_lfoReturnVoice < 0)
+	{
+		buttonHandler_lfoReturnVoice = (int8_t)menu_getActiveVoice();
+		buttonHandler_lfoReturnCursor = (buttonHandler_stateMemory.selectButtonMode == SELECT_MODE_MOD)
+				? (int8_t)menu_modMatrixCursor() : -1;
+	}
+	buttonHandler_modBackPending = 0;
+
+	//the same as selecting the voice (DRUM + button), then Shift + MOD
+	frontPanel_sendData(SEQ_CC, SEQ_SET_ACTIVE_TRACK, voice);
+	menu_setActiveVoice(voice);
+	buttonHandler_handleModeButtons(SELECT_MODE_VOICE);
+	led_setMode2(SELECT_MODE_MOD);
+	menu_activePage = voice;
+	menu_switchSubPage(7,0);	//the voice page's LFO sub-page
+	led_setActiveSelectButton(voice+1);
+
+	char title[17];
+	snprintf(title, sizeof(title), "LFO %u", (unsigned)(voice >= 5 ? 6 : voice + 1));
+	lsMenu_notice(title, "MOD: back");
+	menu_repaintAll();
+}
+
+//MOD pressed: back to the voice the LFO page was opened from, if any.
+//Returns the mod matrix column to go back to, -1 for its overview.
+static int8_t buttonHandler_lfoReturn(void)
+{
+	if(buttonHandler_lfoReturnVoice < 0) return -1;
+	const uint8_t voice = (uint8_t)buttonHandler_lfoReturnVoice;
+	buttonHandler_lfoReturnVoice = -1;
+	frontPanel_sendData(SEQ_CC, SEQ_SET_ACTIVE_TRACK, voice);
+	menu_setActiveVoice(voice);
+	return buttonHandler_lfoReturnCursor;
+}
+
  void buttonHandler_voiceButtonPressed(uint8_t voiceNr)
 {
 
@@ -1703,6 +1755,7 @@ void buttonHandler_voiceButtonReleased(uint8_t voiceNr)
 			}
 
 			else if (buttonHandler_getDrumButton()){ //when drum button is held, select active voice
+				buttonHandler_lfoReturnVoice = -1; //a voice picked by hand: MOD doesn't jump back
 
 #if !EURORACK_MODULE
 				//check active bars of new track and make sure the view does not end up in inactive part
@@ -1810,6 +1863,13 @@ void buttonHandler_voiceButtonReleased(uint8_t voiceNr)
 						led_pulseLed(LED_1+voiceNr);
 					}
 				}
+				else if(buttonHandler_modHeld || buttonHandler_stateMemory.selectButtonMode == SELECT_MODE_MOD)
+				{
+					buttonHandler_modBackPending = 0; //MOD was held for this, not tapped
+					//MOD + voice button: that LFO's page
+					if(voiceNr >= 1) buttonHandler_openLfoPage((uint8_t)(voiceNr-1));
+					return;
+				}
 				else
 				{
 					if(buttonHandler_stateMemory.selectButtonMode == SELECT_MODE_MOD) return;
@@ -1840,6 +1900,12 @@ void buttonHandler_voiceButtonReleased(uint8_t voiceNr)
 void buttonHandler_buttonPressed(uint8_t buttonNr) {
 
 	screensaver_touch();
+
+	//MOD + voice button (LFO pages): MOD held, and where MOD goes back to
+	if(buttonNr == BUT_MOD) buttonHandler_modHeld = 1;
+	if(buttonNr == BUT_EDIT || buttonNr == BUT_PERF || buttonNr == BUT_FX || buttonNr == BUT_SAVE_LOAD
+		|| (buttonNr == BUT_MOD && buttonHandler_getShiftButton()))
+		buttonHandler_lfoReturnVoice = -1;
 
 
 	//------------------------------------------------------
@@ -1922,10 +1988,27 @@ void buttonHandler_buttonPressed(uint8_t buttonNr) {
 			//update the status LED
 			led_setMode2(SELECT_MODE_MOD);
 
-			//menu special case since we use modMatrixPages!!!
+			//menu special case: the LFO is the voice page's hidden 8th sub-page
 			menu_activePage = menu_getActiveVoice();
 			menu_switchSubPage(7,0);
 			led_setActiveSelectButton(menu_getActiveVoice()+1);
+		}
+		else if(buttonNr == BUT_MOD)
+		{
+			const uint8_t wasMod = (buttonHandler_stateMemory.selectButtonMode == SELECT_MODE_MOD);
+			//MOD after MOD + voice button: back to the voice the LFO page was opened from
+			const int8_t cursor = buttonHandler_lfoReturn();
+			buttonHandler_handleModeButtons(SELECT_MODE_MOD);
+			if(!wasMod)
+			{
+				//the mod matrix overview, or the screen the LFO page was opened from
+				menu_modMatrixEnter(cursor);
+			}
+			else
+			{
+				//in a mod's expanded view MOD steps back, on release (modMenu.h)
+				buttonHandler_modBackPending = modMenu_isExpanded();
+			}
 		}
 		else
 		{
@@ -2386,6 +2469,16 @@ void buttonHandler_buttonPressed(uint8_t buttonNr) {
 //--------------------------------------------------------
 void buttonHandler_buttonReleased(uint8_t buttonNr)
 {
+	if(buttonNr == BUT_MOD)
+	{
+		buttonHandler_modHeld = 0;
+		//MOD tapped in a mod's expanded view: back to the overview (modMenu.h)
+		if(buttonHandler_modBackPending)
+		{
+			buttonHandler_modBackPending = 0;
+			if(buttonHandler_stateMemory.selectButtonMode == SELECT_MODE_MOD) menu_modMatrixBack();
+		}
+	}
 
 	switch (buttonNr)
 	{

@@ -67,3 +67,4 @@ These components are included in source form and are distributed under their own
 | newlib system call stubs (STMicroelectronics) | `Core/Src/syscalls.c`, `Core/Src/sysmem.c` | BSD-3-Clause style, as stated in the files |
 | FatFs R0.12c (ChaN) | `Middlewares/Third_Party/FatFs/` | FatFs licence (BSD-style, 1 clause) |
 | HD44780 LCD routines, based on the mikrocontroller.net AVR-GCC tutorial | `Core/Src/lcd.c`, `Core/Inc/lcd.h` | as published on mikrocontroller.net |
+| Reverb from Mutable Instruments Clouds (Emilie Gillet), ported to C for the custom firmware | `Core/Src/Soundengine/DSPAudio/FX/cloudsReverb.c` | MIT, notice in the file |

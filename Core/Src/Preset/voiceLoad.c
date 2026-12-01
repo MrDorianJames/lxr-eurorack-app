@@ -57,6 +57,11 @@ uint8_t voiceLoad_isPending(uint8_t voice)
 	return (voice < NUM_VOICES) ? voiceLoad_staged[voice].pending : 0;
 }
 /* ---------------------------------------------------------------------- */
+const uint8_t* voiceLoad_pendingSound(uint8_t voice)
+{
+	return voiceLoad_isPending(voice) ? voiceLoad_staged[voice].sound : 0;
+}
+/* ---------------------------------------------------------------------- */
 uint8_t voiceLoad_isApplying(uint8_t voice)
 {
 	return (voice < NUM_VOICES) ? voiceLoad_applying[voice] : 0;
@@ -92,6 +97,11 @@ static uint8_t voiceLoad_apply(uint8_t voice, uint8_t force)
 	VOICELOAD_BARRIER();
 	voiceLoad_applying[voice] = 0;
 	return 1;
+}
+/* ---------------------------------------------------------------------- */
+void voiceLoad_applyNow(uint8_t voice)
+{
+	if(voiceLoad_isPending(voice)) voiceLoad_apply(voice, 1);
 }
 /* ---------------------------------------------------------------------- */
 void voiceLoad_tick(uint32_t nowMs)

@@ -10,6 +10,7 @@
 #include "Preset/voiceStore.h"
 #include "Preset/voiceLoad.h"
 #include "Preset/undo.h"
+#include "Preset/voiceRandom.h"
 
 static int fails = 0;
 #define CHECK(c,...) do{ if(!(c)){ printf("FAIL line %d: ", __LINE__); printf(__VA_ARGS__); printf("\n"); fails++; } }while(0)
@@ -54,6 +55,7 @@ uint8_t lsGlue_currentKitSlot(void){ return curKit; }
 void lsGlue_reloadCurrentKit(void){ memcpy(activeParameters, mainParameters[curKit], END_OF_SOUND_PARAMETERS); reloads++; }
 void lsGlue_restoreParam(uint16_t idx, uint8_t v){ activeParameters[idx] = v; restored++; }
 void lsGlue_paramName(uint16_t idx, char *row){ (void)idx; memcpy(row, "Osc     Coarse  ", 17); }
+void lsGlue_paramRange(uint16_t idx, uint8_t *lo, uint8_t *hi){ *lo = 0; *hi = (idx % 5 == 0) ? 3 : 127; }
 static int soundIs(const uint8_t *kit, uint8_t voice)
 { uint8_t a[VOICE_PARAMS_MAX], b[VOICE_PARAMS_MAX]; voicePreset_extract(activeParameters, voice, a); voicePreset_extract(kit, voice, b); return memcmp(a, b, voicePreset_numParams(voice)) == 0; }
 
@@ -309,6 +311,80 @@ int main(void)
 		pressLoadSave(); knob(3, 1); lsMenu_onKitLoaded(3); lsMenu_undo();
 		SCREEN("Kit loaded      ", "  3 TECHNO1     ");
 		CHECK(undo_count() == 0, "kit load clears the undo history");
+		wait(1100);
+	}
+
+	/* 22. randomize / mutate (rnd, mut on the voice Mix page) */
+	{
+		undo_clear(); lsMenu_forceClose(); activeVoice = 1; quiet = 1;
+		uint8_t before[NUM_PARAMS]; memcpy(before, activeParameters, sizeof before);
+		lsMenu_randomizeVoice();
+		SCREEN("Randomize   Drm2", "Shift+L/S: undo ");
+		CHECK(lsMenu_isToast(), "shown as a short message");
+		wait(10);
+		int changed = 0, otherVoice = 0, excludedChanged = 0;
+		for(int p = 0; p < END_OF_SOUND_PARAMETERS; p++)
+		{
+			if(activeParameters[p] == before[p]) continue;
+			if(voicePreset_ownerOfParam((uint16_t)p) != 1) otherVoice++;
+			else if(voiceRandom_isExcluded((uint16_t)p)) excludedChanged++;
+			else changed++;
+		}
+		CHECK(changed > 15 && otherVoice == 0 && excludedChanged == 0, "drum 2's sound randomized, nothing else (%d/%d/%d)", changed, otherVoice, excludedChanged);
+		CHECK(activeParameters[PAR_VOL2] == before[PAR_VOL2] && activeParameters[PAR_DRIVE2] == before[PAR_DRIVE2], "mix page untouched");
+		wait(1000); CHECK(!lsMenu_isOpen(), "message gone");
+
+		/* undo takes the whole randomize back in one step */
+		restored = 0;
+		lsMenu_undo(); SCREEN("Undo        Drm2", "randomize       ");
+		CHECK(memcmp(activeParameters, before, END_OF_SOUND_PARAMETERS) == 0, "everything back (%d restored)", restored);
+		CHECK(undo_count() == 0, "group used up");
+		wait(1300);
+
+		/* mutate: small moves, quick repeats add up, each is one undo step */
+		lsMenu_mutateVoice(10); SCREEN("Mutate 10%  Drm2", "Shift+L/S: undo ");
+		wait(10);
+		uint8_t afterOne[NUM_PARAMS]; memcpy(afterOne, activeParameters, sizeof afterOne);
+		int maxMove = 0;
+		for(uint8_t k = 0; k < voicePreset_numParams(1); k++)
+		{
+			const uint16_t idx = voicePreset_paramIndex(1, k);
+			if(idx % 5 == 0) continue;	/* small range: switches instead */
+			const int d = activeParameters[idx] > before[idx] ? activeParameters[idx] - before[idx] : before[idx] - activeParameters[idx];
+			if(d > maxMove) maxMove = d;
+		}
+		CHECK(maxMove > 0 && maxMove <= 13, "moves up to 10%% of 127 (max %d)", maxMove);
+		quiet = 0;
+		lsMenu_mutateVoice(10); lsMenu_mutateVoice(10);	/* the voice is playing: the first waits, the second builds on it */
+		CHECK(voiceLoad_isPending(1), "waits for the voice to go quiet");
+		quiet = 1; wait(10);
+		lsMenu_undo(); lsMenu_undo();
+		CHECK(memcmp(activeParameters, afterOne, END_OF_SOUND_PARAMETERS) == 0, "two undos: back to after the first mutate");
+		lsMenu_undo(); SCREEN("Undo        Drm2", "mutate          ");
+		CHECK(memcmp(activeParameters, before, END_OF_SOUND_PARAMETERS) == 0, "third undo: original sound");
+		wait(1300);
+
+		/* undo while the randomized sound is still waiting: the waiting sound is dropped */
+		quiet = 0; lsMenu_randomizeVoice(); CHECK(voiceLoad_isPending(1), "waiting");
+		lsMenu_undo(); CHECK(!voiceLoad_isPending(1), "dropped by undo");
+		quiet = 1; wait(600);
+		CHECK(memcmp(activeParameters, before, END_OF_SOUND_PARAMETERS) == 0, "sound unchanged");
+
+		/* 0%%: nothing changes, nothing to undo */
+		lsMenu_mutateVoice(0); SCREEN("Mutate 0%   Drm2", "nothing changed ");
+		CHECK(undo_count() == 0, "no undo step");
+		wait(1300);
+
+		/* open hat (voice 7 page) randomizes the shared hihat sound */
+		activeVoice = 6; memcpy(before, activeParameters, sizeof before);
+		lsMenu_randomizeVoice(); SCREEN("Randomize   Hat ", "Shift+L/S: undo ");
+		wait(10); CHECK(activeParameters[PAR_FILTER_FREQ_6] != before[PAR_FILTER_FREQ_6] || activeParameters[PAR_COARSE6] != before[PAR_COARSE6], "hat changed");
+		lsMenu_undo(); CHECK(memcmp(activeParameters, before, END_OF_SOUND_PARAMETERS) == 0, "hat back");
+		wait(1300); activeVoice = 0;
+
+		/* a load/save message isn't replaced */
+		pressLoadSave(); knob(3, 1); lsMenu_onKitLoaded(3); lsMenu_randomizeVoice();
+		SCREEN("Kit loaded      ", "  3 TECHNO1     ");
 		wait(1100);
 	}
 

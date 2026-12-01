@@ -69,6 +69,27 @@ int main(void)
 	while(undo_pop(0, &s)) { if(last != 255) CHECK(s.oldValue < last, "newest first"); last = s.oldValue; n++; }
 	CHECK(n == UNDO_STEPS && last == 10, "oldest kept is #10 (got %u)", last);
 
+	/* groups (randomize/mutate): one undo takes the whole group back */
+	undo_clear();
+	undo_record(PAR_VELOD1, 1, 50000);
+	{
+		const uint8_t g = undo_newGroup();
+		CHECK(g != 0, "group id");
+		for(uint8_t k = 0; k < 5; k++) undo_recordInGroup(voicePreset_paramIndex(0, k), (uint8_t)(10 + k), g, UNDO_KIND_RANDOMIZE);
+		undo_recordInGroup(PAR_VOL1 + 1, 7, g, UNDO_KIND_RANDOMIZE);	/* another voice's param in the same group */
+		undo_record(voicePreset_paramIndex(0, 4), 99, 50001);		/* a knob turn right after: its own step, no merge */
+		CHECK(undo_count() == 8, "steps (%u)", undo_count());
+		CHECK(undo_pop(0, &s) && s.group == 0 && s.oldValue == 99, "the knob turn is undone first");
+		CHECK(undo_pop(0, &s) && s.group == g && s.kind == UNDO_KIND_RANDOMIZE, "then the group");
+		uint8_t taken = 1;
+		while(undo_popGroup(s.group, &s)) taken++;
+		CHECK(taken == 6, "whole group taken (%u)", taken);
+		CHECK(undo_count() == 1 && undo_pop(0, &s) && s.group == 0, "the edit before is still there");
+		CHECK(!undo_popGroup(0, &s), "group 0 is never a group");
+		uint8_t ids = 1; for(int i = 0; i < 300; i++) if(undo_newGroup() == 0) ids = 0;
+		CHECK(ids, "group ids skip 0 when they wrap");
+	}
+
 	printf("%s (%d failures)\n", fails ? "TESTS FAILED" : "ALL TESTS PASSED", fails);
 	return fails != 0;
 }

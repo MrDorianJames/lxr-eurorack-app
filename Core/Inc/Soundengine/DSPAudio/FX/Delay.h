@@ -18,6 +18,9 @@
 
 #include "../1PoleLp.h"
 #include "Soundengine/DSPAudio/FX/FxRamBuffer.h"
+#include "Soundengine/DSPAudio/FX/halfRate.h"
+#include "Soundengine/DSPAudio/FX/lofiDelay.h"
+#include "Soundengine/DSPAudio/FX/kpsDelay.h"
 /*
 #include "filter.h"
 #include "shaper.h"
@@ -41,7 +44,11 @@
 enum DelayTypesEnum
 {
 	DELAY_NORMAL,
-	DELAY_PINGPONG
+	DELAY_PINGPONG,
+	DELAY_SYNCED,	/* Tdl: like DELAY_NORMAL, time from a note division (delaySync.h).
+					 * Stock firmware plays any type above Pp as ping-pong. */
+	DELAY_LOFI,		/* Lfi: the lo-fi delay (lofiDelay.h) */
+	DELAY_KPS		/* Kps: the resonator, a Karplus-Strong string (kpsDelay.h) */
 };
 
 typedef struct DelayStruct
@@ -66,8 +73,23 @@ typedef struct DelayStruct
 	OnePoleFilter tone2;
 	//RingBuffer timeBuffer;
 	uint8_t delayType;
-
+	float syncSamples;	/* Tdl: the delay in samples, 0 otherwise */
+	uint8_t halfRate;	/* Tdl: 1 while it runs at half rate (delayHalfRate.c) */
+	uint8_t halfPhase;
+	HalfRateFilter halfIn, halfOut;
+	LofiDelay lofi;		/* Lfi */
+	KpsDelay kps;		/* Kps */
+	__fp16* mem;		/* Del's and Tdl's memory: FX_BUFFER, or Tdl's own (delayHalfRate.c) */
+	uint32_t mask;		/* its size less one, a power of 2 less one */
 } Delay;
+
+/* ping-pong uses the buffer in two halves; Del, Tdl, Lfi and Kps use it in
+ * one piece. Like stock, a type this firmware doesn't know plays as
+ * ping-pong. */
+static inline uint8_t Delay_isPingPong(const Delay* d)
+{
+	return d->delayType == DELAY_PINGPONG || d->delayType > DELAY_KPS;
+}
 
 
 void Delay_init(Delay* d);
@@ -78,6 +100,27 @@ void Delay_setDelayTime(Delay* d, float t);
 void Delay_setFeedback(Delay* d, float fb);
 void Delay_setRange(Delay* d, float r);
 void Delay_setFilter(Delay* d, float f);
+/* Tdl at half rate (delayHalfRate.c) */
+void Delay_processHalfRate(Delay *d, int16_t *fxBuffer,int16_t* outL, int16_t* outR, uint16_t size,  uint8_t channels, float dryWet);
+/* the custom types' state back to silence, after the FX buffer was cleared */
+void Delay_resetCustom(Delay* d);
+/* Tdl's own memory, in the main RAM (delayHalfRate.c): 1.48 s at the full
+ * rate, 2.97 s at half rate, against FX_BUFFER's 0.74 s */
+#define DELAY_SYNC_MEMORY_SIZE	0xFFFF	/* less one, like FX_BUFFER_SIZE */
+extern __fp16 delaySyncMemory[DELAY_SYNC_MEMORY_SIZE + 1];
+/* the delay's memory (delaySwitch.h): Tdl always delaySyncMemory, all of
+ * it; the other types 32k samples of mem (FX_BUFFER or delaySyncMemory).
+ * The pointers are pulled inside it. Call with the audio interrupt held off,
+ * or from it. */
+void Delay_useMemory(Delay* d, __fp16* mem);
+/* the type's own memory: Tdl delaySyncMemory, the others FX_BUFFER */
+void Delay_selectMemory(Delay* d);
+/* the delay starts over in mem, from silence (the caller clears it), with
+ * its settings kept. Of the custom engines only the type's own is reset
+ * (Lfi's history is shared with a tail). */
+void Delay_restart(Delay* d, __fp16* mem);
+/* Tdl's memory to silence */
+void Delay_clearSyncMemory(void);
 
 
 

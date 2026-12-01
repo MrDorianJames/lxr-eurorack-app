@@ -11,6 +11,8 @@
 #include "Preset/voiceStore.h"
 #include "Preset/voiceLoad.h"
 #include "Preset/undo.h"
+#include "Preset/voiceRandom.h"
+#include "menu/knobGuard.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -45,6 +47,8 @@ enum { COL_SAVE_VOICE = 0, COL_SAVE_KIT, COL_LOAD_VOICE, COL_LOAD_KIT,
 #define MSG_VOICE_LOADED_MS	1000
 #define MSG_REVERTED_MS		1000
 #define MSG_UNDO_MS			1200
+#define MSG_RANDOM_MS		900
+#define MSG_NOTICE_MS		900
 
 static LsState	ls_state = LS_CLOSED;
 static uint8_t	ls_column;
@@ -66,6 +70,9 @@ static uint8_t	ls_snapValid[NUM_VOICES];
 
 /* undo message: the state to go back to */
 static LsState	ls_toastPrev;
+
+/* randomize/mutate */
+static uint32_t	ls_rng;
 
 /* save voice as */
 static uint8_t	ls_saveVoice;			/* 0..5, fixed while the save screen is open */
@@ -652,19 +659,20 @@ int8_t lsMenu_handleKnob(uint8_t potNr, int8_t diff)
 		if(col >= NUM_COLS) return 0;
 		if(col == COL_LOAD_VOICE)
 		{
-			if(ls_state != LS_LOAD_VOICE) ls_openLoadVoice();
+			if(ls_state != LS_LOAD_VOICE) { ls_openLoadVoice(); knobGuard_block(potNr); }
 			else ls_browse(diff);
 			lsGlue_requestRepaint();
 			return 1;
 		}
 		if(col == COL_KIT_VOICE)
 		{
-			if(ls_state != LS_KIT_VOICE) ls_openKitVoice();
+			if(ls_state != LS_KIT_VOICE) { ls_openKitVoice(); knobGuard_block(potNr); }
 			else ls_browseKit(diff);
 			lsGlue_requestRepaint();
 			return 1;
 		}
 		ls_openColumn(col);				/* any other knob opens its own column */
+		knobGuard_block(potNr);			/* the rest of this turn doesn't edit the new screen */
 		return 1;
 	}
 
@@ -877,11 +885,23 @@ void lsMenu_repaint(void)
 	lsGlue_show(r0, r1, 1, cursorCol);
 }
 /* --------------------------------------------------------------------- */
-void lsMenu_undo(void)
+/* a short message over whatever is on screen (undo, randomize, mutate);
+ * returns 0 if a load/save message is up and must not be replaced */
+static uint8_t ls_toastAllowed(void)
 {
 	ls_syncStock();
-	if(ls_state == LS_MESSAGE && ls_msgReturn != LS_RESTORE) return;	/* a load/save message is up */
+	return !(ls_state == LS_MESSAGE && ls_msgReturn != LS_RESTORE);
+}
+static void ls_toast(const char *title, const char *text, uint32_t ms)
+{
 	const LsState prev = (ls_state == LS_MESSAGE) ? ls_toastPrev : ls_state;
+	ls_showMessage(title, text, ms, LS_RESTORE);
+	ls_toastPrev = prev;
+}
+/* --------------------------------------------------------------------- */
+void lsMenu_undo(void)
+{
+	if(!ls_toastAllowed()) return;
 
 	const uint8_t voice = ls_currentVoice();
 	UndoStep step;
@@ -889,20 +909,81 @@ void lsMenu_undo(void)
 
 	if(undo_pop(voice, &step))
 	{
-		lsGlue_restoreParam(step.param, step.oldValue);
 		snprintf(title, sizeof(title), "Undo        %s",
 				 step.owner == VOICEPRESET_KIT_LEVEL ? "Kit " : ls_voiceLabel(step.owner));
-		lsGlue_paramName(step.param, text);
-		text[16] = 0;
+		if(step.group)
+		{
+			/* a whole randomize/mutate: drop its sound if it's still waiting
+			 * for the voice to go quiet, then put back every value */
+			if(step.owner < NUM_VOICES) voiceLoad_cancel(step.owner);
+			const uint8_t kind = step.kind;
+			do { lsGlue_restoreParam(step.param, step.oldValue); }
+			while(undo_popGroup(step.group, &step));
+			snprintf(text, sizeof(text), "%s", kind == UNDO_KIND_RANDOMIZE ? "randomize" : "mutate");
+		}
+		else
+		{
+			lsGlue_restoreParam(step.param, step.oldValue);
+			lsGlue_paramName(step.param, text);
+			text[16] = 0;
+		}
 	}
 	else
 	{
 		snprintf(title, sizeof(title), "Undo        %s", ls_voiceLabel(voice));
 		snprintf(text, sizeof(text), "nothing to undo");
 	}
-	ls_showMessage(title, text, MSG_UNDO_MS, LS_RESTORE);
-	ls_toastPrev = prev;
+	ls_toast(title, text, MSG_UNDO_MS);
 }
+/* --------------------------------------------------------------------- */
+/* randomize or mutate the selected voice; one undo step, glitch-free */
+static void ls_changeSound(UndoKind kind, uint8_t percent)
+{
+	if(!ls_toastAllowed()) return;
+
+	const uint8_t voice = ls_currentVoice();
+	const uint8_t n = voicePreset_numParams(voice);
+	uint8_t base[VOICE_PARAMS_MAX], sound[VOICE_PARAMS_MAX], lo[VOICE_PARAMS_MAX], hi[VOICE_PARAMS_MAX];
+
+	/* build on the voice as it is now (a sound still waiting to be applied
+	 * goes in first, so the undo values are exact) */
+	voiceLoad_applyNow(voice);
+	voicePreset_extract(lsGlue_kitParameters(), voice, base);
+	memcpy(sound, base, n);
+	for(uint8_t k = 0; k < n; k++) lsGlue_paramRange(voicePreset_paramIndex(voice, k), &lo[k], &hi[k]);
+
+	ls_rng += lsGlue_nowMs() * 2654435761u;		/* different results on every press */
+	if(ls_rng == 0) ls_rng = 0x6D2B79F5u;
+	if(kind == UNDO_KIND_RANDOMIZE) voiceRandom_randomize(voice, sound, lo, hi, &ls_rng);
+	else voiceRandom_mutate(voice, sound, percent, lo, hi, &ls_rng);
+
+	uint8_t group = 0;
+	for(uint8_t k = 0; k < n; k++)
+	{
+		if(sound[k] == base[k]) continue;
+		if(!group) group = undo_newGroup();
+		undo_recordInGroup(voicePreset_paramIndex(voice, k), base[k], group, kind);
+	}
+	if(group) voiceLoad_request(voice, voicePreset_typeOfVoice(voice), sound, lsGlue_nowMs());
+
+	char title[17], what[13];
+	if(kind == UNDO_KIND_RANDOMIZE) snprintf(what, sizeof(what), "Randomize");
+	else snprintf(what, sizeof(what), "Mutate %u%%", (unsigned)percent);
+	snprintf(title, sizeof(title), "%-12s%s", what, ls_voiceLabel(voice));
+	ls_toast(title, group ? "Shift+L/S: undo" : "nothing changed", MSG_RANDOM_MS);
+}
+/* --------------------------------------------------------------------- */
+void lsMenu_notice(const char *title, const char *text)
+{
+	if(!ls_toastAllowed()) return;
+	char t[17], x[17];
+	ls_row(t, title);
+	ls_row(x, text);
+	ls_toast(t, x, MSG_NOTICE_MS);
+}
+/* --------------------------------------------------------------------- */
+void lsMenu_randomizeVoice(void)		{ ls_changeSound(UNDO_KIND_RANDOMIZE, 0); }
+void lsMenu_mutateVoice(uint8_t percent)	{ ls_changeSound(UNDO_KIND_MUTATE, percent); }
 /* --------------------------------------------------------------------- */
 uint8_t lsMenu_isToast(void)
 {
