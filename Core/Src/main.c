@@ -247,8 +247,10 @@ lcd_clear();
 lcd_string("Sonic Potions");
 //goto 2nd line
 lcd_setcursor(0,2);
-lcd_string("LXR2 Drums V");
-lcd_string(FIRMWARE_VERSION);
+//custom firmware: the stock version and the custom revision, so the
+//start-up screen shows it's modified (NOTICE.md), card or no card
+_Static_assert(sizeof("V" FIRMWARE_VERSION " custom " CUSTOM_FW_REV) - 1 <= 16, "start-up line too long");
+lcd_string("V" FIRMWARE_VERSION " custom " CUSTOM_FW_REV);
 
 lcd_showSplash();
 

@@ -6,8 +6,8 @@ to it: the sound engine is unchanged, and everything new is about saving, loadin
 sounds faster while playing.
 
 > **Not official firmware.** This is a modified version, not made, approved or supported by Erica
-> Synths. The start-up screen shows **"custom fw r35"** so you can always tell which firmware is
-> running. Installing it is at your own risk. The bootloader is never changed, so you can always go
+> Synths. The start-up screen shows **"V1.51 custom r36"** (the stock version it's based on and the
+> custom revision) so you can always tell which firmware is running. Installing it is at your own risk. The bootloader is never changed, so you can always go
 > back to the official firmware with a normal SD card update.
 >
 > **Licence and trademarks:** the firmware source code is free software under the GNU GPL version 3
@@ -441,6 +441,7 @@ of a second) and turn again to edit. The other knobs work straight away.
 
 | Revision | Changes |
 |---|---|
+| **r36** | The start-up screen's second line shows the custom revision (`V1.51 custom r36`) instead of the stock `LXR2 Drums V1.51`, so it's marked as modified on every start, with or without an SD card. Before, the revision was only on the brief "Loading voices" screen. |
 | **r35** | Switching the delay type no longer cuts the echoes: the old type rings out over 1.5 s while the new one starts (see FX). |
 | **r34** | Tdl gets `4d`, `1/2` and `2d`, and a delay memory of its own in the main RAM: 1.48 s at the full rate, 2.97 s at half (see FX). Also fixes a stock overrun: switching the delay from `Del` to `Pp` with the write position in the upper half of the memory wrote past its end. |
 | **r33** | Kps pitch CV calibrated from the module's own readout (every C and F# from C0 to F#4): a straight line, every note within a few cents of the middle. r32's curve played A3 and up a semitone sharp. The readout is averaged longer so it can be read. |
@@ -509,8 +510,8 @@ pop, click or put DC on the outputs.
    from it.
 3. With the module powered off, insert the card, hold down the encoder button and power on. Keep
    holding until "LXR Updater" appears.
-4. Wait for "Update OK!". The module restarts, and the start-up screen shows "custom fw" and the
-   revision.
+4. Wait for "Update OK!". The module restarts, and the start-up screen shows the custom revision
+   under "Sonic Potions", for example `V1.51 custom r36`.
 
 The updater (bootloader) is never changed by an update, so a failed or interrupted update can simply be
 repeated. To go back to the official firmware, do the same with Erica Synths' update file. Your kits

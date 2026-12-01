@@ -9,7 +9,7 @@ should see or hear; **Result** is how it went on the last check (`Pass`, `Fail`,
 **#** is the row's number in the working copy of the checklist (a spreadsheet), which the notes refer
 to. Rows that a later revision changed keep their original wording, with a note saying what changed.
 
-Last updated: r35, 2026-12-01.
+Last updated: r36, 2026-12-01.
 
 ## Setup
 
@@ -21,6 +21,8 @@ Last updated: r35, 2026-12-01.
 | 44 | To do | r33 setup | Flash r33 and power up. | The start-up screen shows "custom fw r33". | |
 | 48 | To do | r34 setup | Flash r34 and power up. | The start-up screen shows "custom fw r34". | |
 | 58 | To do | r35 setup | Flash r35 and power up. | The start-up screen shows "custom fw r35". | |
+| 65 | To do | r36 setup | Flash r36 and power up, with the SD card in. | The first screen reads Sonic Potions over V1.51 custom r36, for about a second. Then Loading voices over custom fw r36. | |
+| 66 | To do | r36 setup | Power up without an SD card (or with the card out). | The first screen still reads Sonic Potions over V1.51 custom r36. | |
 
 ## Routing
 
@@ -113,61 +115,61 @@ Last updated: r35, 2026-12-01.
 
 | # | Result | Area | Do this | You should see or hear | Notes |
 |---|---|---|---|---|---|
-| 65 | To do | r27 rev CPU | Most important: all six voices busy (16th hats, kick, snare...) into rev with dec 127 and d/w 100, for a few minutes. | No crackles or dropouts, and the triggers stay tight. If it crackles, tell Claude: running the reverb at half rate is the fix. | |
-| 66 | To do | r27 rev | Turn pre, dif, ton and dec slowly while playing. | Smooth changes, no zipper noise or clicks. | |
-| 67 | To do | r27 rev | dec 127: one hit, then silence. | A long tail (about 18 s) that fades out and never builds up. | |
-| 68 | To do | r27 rev | dec 0 and dif 0. | A small room, under half a second. | |
-| 69 | To do | r27 rev | Loud hits with dec 127 and dif 127. | It gets big but stays clean: no runaway or harsh blow-up. | |
+| 67 | To do | r27 rev CPU | Most important: all six voices busy (16th hats, kick, snare...) into rev with dec 127 and d/w 100, for a few minutes. | No crackles or dropouts, and the triggers stay tight. If it crackles, tell Claude: running the reverb at half rate is the fix. | |
+| 68 | To do | r27 rev | Turn pre, dif, ton and dec slowly while playing. | Smooth changes, no zipper noise or clicks. | |
+| 69 | To do | r27 rev | dec 127: one hit, then silence. | A long tail (about 18 s) that fades out and never builds up. | |
+| 70 | To do | r27 rev | dec 0 and dif 0. | A small room, under half a second. | |
+| 71 | To do | r27 rev | Loud hits with dec 127 and dif 127. | It gets big but stays clean: no runaway or harsh blow-up. | |
 
 ## Chorus and flanger
 
 | # | Result | Area | Do this | You should see or hear | Notes |
 |---|---|---|---|---|---|
-| 71 | To do | r28 cho | FX type cho, d/w 100. Play hats and snare. | A clear chorus, with the plain sound still in it. | |
-| 72 | To do | r28 cho | Turn rat, dep, tim and wid. | Wobble speed, amount, doubling (low tim) to a wide ensemble (high tim), stereo width. Turning tim bends the pitch, with no clicks. | |
-| 73 | To do | r28 cho | wid 0 against 127, on a stereo FX return. | 127 sounds wider. 0 keeps the original stereo picture. | |
-| 74 | To do | r28 flg | FX type flg. | The columns read rat dep man fbk. fbk shows -63 to 64, with 0 in the middle. | |
-| 75 | To do | r28 flg | Turn fbk slowly through 0 while playing. | No jump at 0. Positive rings and sounds metallic, negative sounds hollow. | |
-| 76 | To do | r28 flg | Turn man end to end quickly. | A swoosh or pitch bend, no clicks. | |
-| 77 | To do | r28 flg | fbk at 64 and at -63 on kick and snare, dep 0, a few man settings. | Resonant but bounded, not much louder than the plain sound. Note any setting that jumps in volume. | |
-| 78 | To do | r28 flg | dep 0. | A fixed comb, no sweep. | |
-| 79 | To do | r28 CPU | cho, then flg, with all voices busy. | No crackles (both are lighter than rev). | |
-| 80 | To do | r28 levels | d/w 100: switch between off, cho and flg. | About the same loudness (within a couple of dB). | |
-| 81 | To do | r28 mono | FX return on L1 (mono), with cho and with flg. | Both still work, and nothing goes silent. | |
-| 82 | To do | r28 save | Save a kit with cho and one with flg, then load them back. | The FX type and its settings come back. | |
+| 73 | To do | r28 cho | FX type cho, d/w 100. Play hats and snare. | A clear chorus, with the plain sound still in it. | |
+| 74 | To do | r28 cho | Turn rat, dep, tim and wid. | Wobble speed, amount, doubling (low tim) to a wide ensemble (high tim), stereo width. Turning tim bends the pitch, with no clicks. | |
+| 75 | To do | r28 cho | wid 0 against 127, on a stereo FX return. | 127 sounds wider. 0 keeps the original stereo picture. | |
+| 76 | To do | r28 flg | FX type flg. | The columns read rat dep man fbk. fbk shows -63 to 64, with 0 in the middle. | |
+| 77 | To do | r28 flg | Turn fbk slowly through 0 while playing. | No jump at 0. Positive rings and sounds metallic, negative sounds hollow. | |
+| 78 | To do | r28 flg | Turn man end to end quickly. | A swoosh or pitch bend, no clicks. | |
+| 79 | To do | r28 flg | fbk at 64 and at -63 on kick and snare, dep 0, a few man settings. | Resonant but bounded, not much louder than the plain sound. Note any setting that jumps in volume. | |
+| 80 | To do | r28 flg | dep 0. | A fixed comb, no sweep. | |
+| 81 | To do | r28 CPU | cho, then flg, with all voices busy. | No crackles (both are lighter than rev). | |
+| 82 | To do | r28 levels | d/w 100: switch between off, cho and flg. | About the same loudness (within a couple of dB). | |
+| 83 | To do | r28 mono | FX return on L1 (mono), with cho and with flg. | Both still work, and nothing goes silent. | |
+| 84 | To do | r28 save | Save a kit with cho and one with flg, then load them back. | The FX type and its settings come back. | |
 
 ## Switching FX types
 
 | # | Result | Area | Do this | You should see or hear | Notes |
 |---|---|---|---|---|---|
-| 70 | To do | FX switching | Switch del > rev > del while each is ringing. | A clean cut each time, no noise burst. | |
-| 83 | To do | FX switching | Step through all 8 FX types while playing. | No pops, and each type shows its own columns. | |
+| 72 | To do | FX switching | Switch del > rev > del while each is ringing. | A clean cut each time, no noise burst. | |
+| 85 | To do | FX switching | Step through all 8 FX types while playing. | No pops, and each type shows its own columns. | |
 
 ## Clock LED
 
 | # | Result | Area | Do this | You should see or hear | Notes |
 |---|---|---|---|---|---|
-| 84 | To do | r28 clock LED | Clock into a CV input. clk page: src that input, rat its rate. | EDIT blinks once per quarter note: a short gap in edit mode, a short flash in the other modes. | |
-| 85 | To do | r28 clock LED | A 16ths clock (rat 16) or 24 ppqn (24p). | Still one blink per quarter note. | |
-| 86 | To do | r28 clock LED | Stop the clock for 3 s or more, then restart it from the top of a bar. | The blinking stops, and the first pulse after the restart blinks. | |
-| 87 | Pass | r28 clock LED | A kick into tr1 as the clock (src tr1, rat 1/4). Once bpm shows a tempo, add a fill. | A blink with each kick. The fill adds none. | |
-| 88 | Pass | r28 clock LED | src off, any bpm. | No blinking. | |
-| 89 | To do | r28 clock LED | led off, leave the config menu, then power off and on. | No blinking, and led is still off after the restart. | |
-| 90 | To do | r28 noise | Volume up, nothing playing, clock running. | No ticks in the outputs in time with the blinks. | |
+| 86 | To do | r28 clock LED | Clock into a CV input. clk page: src that input, rat its rate. | EDIT blinks once per quarter note: a short gap in edit mode, a short flash in the other modes. | |
+| 87 | To do | r28 clock LED | A 16ths clock (rat 16) or 24 ppqn (24p). | Still one blink per quarter note. | |
+| 88 | To do | r28 clock LED | Stop the clock for 3 s or more, then restart it from the top of a bar. | The blinking stops, and the first pulse after the restart blinks. | |
+| 89 | Pass | r28 clock LED | A kick into tr1 as the clock (src tr1, rat 1/4). Once bpm shows a tempo, add a fill. | A blink with each kick. The fill adds none. | |
+| 90 | Pass | r28 clock LED | src off, any bpm. | No blinking. | |
+| 91 | To do | r28 clock LED | led off, leave the config menu, then power off and on. | No blinking, and led is still off after the restart. | |
+| 92 | To do | r28 noise | Volume up, nothing playing, clock running. | No ticks in the outputs in time with the blinks. | |
 
 ## Mod matrix and LFO pages
 
 | # | Result | Area | Do this | You should see or hear | Notes |
 |---|---|---|---|---|---|
-| 91 | To do | r22 mod matrix | Press MOD on a voice. | The top row reads dr1 md1 md2 md3 (the voice's short name first). The bottom row starts with src, then the three sources. | |
-| 92 | To do | r22 mod matrix | Knob 1, then knobs 2 to 4. | Knob 1 switches the bottom row between src, amt and dst. Knobs 2 to 4 change mods 1 to 3. | |
-| 93 | To do | r22 mod matrix | Encoder to md2, push. Then MOD. | dr1 src amt dst opens for mod 2. MOD goes back to the overview. | |
-| 94 | To do | r22 LFO pages | Hold MOD and press voice button 3. Then MOD. | LFO 3 shows, with its page. MOD goes back to the mod matrix on the same screen. | |
-| 95 | To do | r22 open hat | Open hat (7th button), then MOD. | The hat's mods, labelled hat. | |
-| 96 | To do | r22 kits | Load a kit with mods set up. | The modulation sounds the same as before r22. | |
+| 93 | To do | r22 mod matrix | Press MOD on a voice. | The top row reads dr1 md1 md2 md3 (the voice's short name first). The bottom row starts with src, then the three sources. | |
+| 94 | To do | r22 mod matrix | Knob 1, then knobs 2 to 4. | Knob 1 switches the bottom row between src, amt and dst. Knobs 2 to 4 change mods 1 to 3. | |
+| 95 | To do | r22 mod matrix | Encoder to md2, push. Then MOD. | dr1 src amt dst opens for mod 2. MOD goes back to the overview. | |
+| 96 | To do | r22 LFO pages | Hold MOD and press voice button 3. Then MOD. | LFO 3 shows, with its page. MOD goes back to the mod matrix on the same screen. | |
+| 97 | To do | r22 open hat | Open hat (7th button), then MOD. | The hat's mods, labelled hat. | |
+| 98 | To do | r22 kits | Load a kit with mods set up. | The modulation sounds the same as before r22. | |
 
 ## Any time
 
 | # | Result | Area | Do this | You should see or hear | Notes |
 |---|---|---|---|---|---|
-| 97 | To do | Any | Anything freezes or acts strangely. | Write down what you were doing just before. | |
+| 99 | To do | Any | Anything freezes or acts strangely. | Write down what you were doing just before. | |
